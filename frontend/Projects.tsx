@@ -1,0 +1,518 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  FolderKanban,
+  FolderOpen,
+  Plus,
+  Search,
+  Pencil,
+  Play,
+  Settings2,
+  SlidersHorizontal,
+  X,
+  Save,
+  ChevronDown,
+  Check,
+  Layers3,
+} from "lucide-react";
+import { api, type Entry, type Registry } from "./registry";
+import "./projects.css";
+
+type ProjectState = Registry & { projects: Entry[]; policies: Entry[] };
+type Project = {
+  id: string;
+  name: string;
+  instructions: string;
+  skills: string[];
+  agents: string[];
+  roles: string[];
+  workspace: string;
+  objective: string;
+};
+const list = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((x): x is string => typeof x === "string")
+    : [];
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const blank = (): Project => ({
+  id: "",
+  name: "",
+  instructions: "",
+  skills: [],
+  agents: [],
+  roles: [],
+  workspace: "",
+  objective: "",
+});
+function fromEntry(item: Entry): Project {
+  return {
+    id: item.id,
+    name: item.name,
+    instructions: text(item.instructions),
+    skills: list(item.skills),
+    agents: list(item.agents),
+    roles: list(item.roles),
+    workspace: text(item.workspace),
+    objective: text(item.objective),
+  };
+}
+function makeId(name: string, existing: Entry[]) {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 75) || "project";
+  let id = base;
+  for (let i = 2; existing.some((entry) => entry.id === id); i++)
+    id = `${base}-${i}`;
+  return id;
+}
+
+function Picker({
+  label,
+  hint,
+  entries,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  entries: Entry[];
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false),
+    [query, setQuery] = useState("");
+  const names = new Map(entries.map((entry) => [entry.id, entry.name]));
+  const filtered = entries.filter((entry) =>
+    `${entry.name} ${entry.id}`
+      .toLowerCase()
+      .includes(query.toLowerCase().trim()),
+  );
+  function toggle(id: string) {
+    onChange(
+      value.includes(id) ? value.filter((v) => v !== id) : [...value, id],
+    );
+  }
+  return (
+    <div className="project-picker">
+      <div className="project-field-title">{label}</div>
+      <p>{hint}</p>
+      <button
+        type="button"
+        className="project-picker-trigger"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span>
+          {value.length
+            ? `${value.length} selected`
+            : "Select " + label.toLowerCase()}
+        </span>
+        <ChevronDown />
+      </button>
+      {!!value.length && (
+        <div className="project-chips">
+          {value.map((id) => (
+            <button
+              type="button"
+              key={id}
+              onClick={() => toggle(id)}
+              aria-label={`Remove ${names.get(id) ?? id}`}
+              className="project-chip"
+            >
+              {names.get(id) ?? id}
+              <X />
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <div className="project-picker-panel">
+          <div className="project-search">
+            <Search />
+            <input
+              type="search"
+              aria-label={`Search ${label.toLowerCase()}`}
+              placeholder="Search…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              autoFocus
+            />
+          </div>
+          <div className="project-options">
+            {filtered.map((entry) => (
+              <button
+                type="button"
+                key={entry.id}
+                className={value.includes(entry.id) ? "chosen" : ""}
+                onClick={() => toggle(entry.id)}
+                aria-pressed={value.includes(entry.id)}
+              >
+                <span>
+                  {entry.name}
+                  <small>{entry.id}</small>
+                </span>
+                {value.includes(entry.id) && <Check />}
+              </button>
+            ))}
+            {!filtered.length && <p>No matching entries.</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Projects({
+  state,
+  reload,
+  start,
+}: {
+  state: ProjectState;
+  reload: () => void;
+  start: (id: string) => void;
+}) {
+  const [query, setQuery] = useState(""),
+    [draft, setDraft] = useState<Project | null>(null),
+    [editing, setEditing] = useState(false);
+  const [defaultsOpen, setDefaultsOpen] = useState(false),
+    [policyText, setPolicyText] = useState(""),
+    [policySkills, setPolicySkills] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const policy = state.policies?.find((item) => item.id === "default");
+  const projects = state.projects ?? [];
+  const visible = useMemo(
+    () =>
+      projects.filter((item) =>
+        [item.name, item.id, item.objective, item.workspace]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+      ),
+    [projects, query],
+  );
+  const nameFor = (entries: Entry[], id: string) =>
+    entries.find((entry) => entry.id === id)?.name ?? id;
+  useEffect(() => {
+    if (!draft) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        setDraft(null);
+        setError("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft, busy]);
+  function openProject(item?: Entry) {
+    setDraft(item ? fromEntry(item) : blank());
+    setEditing(!!item);
+    setError("");
+    setNotice("");
+  }
+  function openDefaults() {
+    if (!defaultsOpen) {
+      setPolicyText(text(policy?.instructions));
+      setPolicySkills(list(policy?.skills));
+    }
+    setDefaultsOpen(!defaultsOpen);
+    setError("");
+    setNotice("");
+  }
+  async function saveProject(startAfter: boolean) {
+    if (!draft || !draft.name.trim()) return;
+    setBusy(true);
+    setError("");
+    const id = editing ? draft.id : makeId(draft.name, projects);
+    try {
+      await api(`projects/${encodeURIComponent(id)}`, "PUT", {
+        ...draft,
+        id,
+        name: draft.name.trim(),
+      });
+      setDraft(null);
+      setNotice("Project saved.");
+      reload();
+      if (startAfter) start(id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveDefaults() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("policies/default", "PUT", {
+        id: "default",
+        name: "App defaults",
+        instructions: policyText,
+        skills: policySkills,
+      });
+      setDefaultsOpen(false);
+      setNotice("App defaults saved.");
+      reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const update = <K extends keyof Project>(key: K, value: Project[K]) =>
+    setDraft((current) => (current ? { ...current, [key]: value } : current));
+  return (
+    <div className="projects-page">
+      <div className="projects-heading">
+        <div>
+          <div className="projects-eyebrow">Workspace</div>
+          <h1>Projects</h1>
+          <p>
+            Configure shared context and specialist access for each workspace.
+          </p>
+        </div>
+        <button className="primary" onClick={() => openProject()}>
+          <Plus /> New project
+        </button>
+      </div>
+      <div className="project-defaults">
+        <button
+          type="button"
+          className="project-default-header"
+          onClick={openDefaults}
+          aria-expanded={defaultsOpen}
+        >
+          <span className="project-icon">
+            <Settings2 />
+          </span>
+          <span>
+            <strong>App-wide defaults</strong>
+            <small>Instructions and skills shared across projects</small>
+          </span>
+          <ChevronDown className={defaultsOpen ? "rotated" : ""} />
+        </button>
+        {defaultsOpen && (
+          <div className="project-default-body">
+            <label>
+              Default instructions
+              <textarea
+                rows={4}
+                value={policyText}
+                onChange={(e) => setPolicyText(e.target.value)}
+                placeholder="Guidance that applies across projects"
+              />
+            </label>
+            <Picker
+              label="Skills"
+              hint="Skills available through the app defaults."
+              entries={state.skills}
+              value={policySkills}
+              onChange={setPolicySkills}
+            />
+            <div className="project-button-row">
+              <button type="button" onClick={openDefaults}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => void saveDefaults()}
+              >
+                <Save /> Save defaults
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      {error && !draft && <p role="alert">{error}</p>}
+      {notice && (
+        <p className="project-notice" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="projects-list-head">
+        <div>
+          <h2>Project library</h2>
+          <small>
+            {visible.length} {visible.length === 1 ? "project" : "projects"}
+          </small>
+        </div>
+        <div className="project-search">
+          <Search />
+          <input
+            type="search"
+            aria-label="Search projects"
+            placeholder="Search projects"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="projects-grid">
+        {visible.map((item) => (
+          <article className="project-card" key={item.id}>
+            <div className="project-card-head">
+              <span className="project-icon">
+                <FolderKanban />
+              </span>
+              <button
+                type="button"
+                aria-label={`Edit ${item.name}`}
+                title="Edit project"
+                onClick={() => openProject(item)}
+              >
+                <Pencil />
+              </button>
+            </div>
+            <h2>{item.name}</h2>
+            <p className="project-objective">
+              {text(item.objective) || "No objective defined yet."}
+            </p>
+            <div className="project-location">
+              <FolderOpen />{" "}
+              <span>{text(item.workspace) || "No workspace selected"}</span>
+            </div>
+            <div className="project-card-meta">
+              <Layers3 /> {list(item.roles).length || "All"} roles ·{" "}
+              {list(item.agents).length || "All"} agents ·{" "}
+              {list(item.skills).length} skills
+            </div>
+            <div className="project-card-footer">
+              <button type="button" onClick={() => openProject(item)}>
+                <SlidersHorizontal /> Configure
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => start(item.id)}
+              >
+                <Play /> Start
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {!visible.length && (
+        <div className="project-empty">
+          {query
+            ? "No projects match your search."
+            : "No projects yet. Create a project to configure your workspace."}
+        </div>
+      )}
+      {draft && (
+        <div className="shade">
+          <form
+            className="drawer project-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing ? "Edit project" : "New project"}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveProject(false);
+            }}
+          >
+            <div className="project-drawer-header">
+              <div>
+                <div className="projects-eyebrow">Project configuration</div>
+                <h2>{editing ? "Edit project" : "New project"}</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close editor"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(null);
+                  setError("");
+                }}
+              >
+                <X />
+              </button>
+            </div>
+            <label>
+              Project name
+              <input
+                autoFocus
+                required
+                value={draft.name}
+                onChange={(e) => update("name", e.target.value)}
+                placeholder="e.g. Customer portal"
+              />
+            </label>
+            <label>
+              Workspace path
+              <input
+                value={draft.workspace}
+                onChange={(e) => update("workspace", e.target.value)}
+                placeholder="C:/Projects/workspace"
+              />
+            </label>
+            <label>
+              Project objective
+              <textarea
+                rows={3}
+                value={draft.objective}
+                onChange={(e) => update("objective", e.target.value)}
+                placeholder="Describe the outcome for this project"
+              />
+            </label>
+            <label>
+              Project rules
+              <textarea
+                rows={5}
+                value={draft.instructions}
+                onChange={(e) => update("instructions", e.target.value)}
+                placeholder="Add project-specific instructions and constraints"
+              />
+            </label>
+            <div className="project-section-heading">Specialist access</div>
+            <Picker
+              label="Roles"
+              hint="Leave empty to allow all roles."
+              entries={state.roles}
+              value={draft.roles}
+              onChange={(v) => update("roles", v)}
+            />
+            <Picker
+              label="Agents"
+              hint="Leave empty to allow all agents."
+              entries={state.agents}
+              value={draft.agents}
+              onChange={(v) => update("agents", v)}
+            />
+            <Picker
+              label="Skills"
+              hint="Additional skills for this project."
+              entries={state.skills}
+              value={draft.skills}
+              onChange={(v) => update("skills", v)}
+            />
+            {error && <p role="alert">{error}</p>}
+            <div className="project-button-row">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDraft(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                <Save /> Save
+              </button>
+              <button
+                type="button"
+                disabled={busy || !draft.name.trim()}
+                onClick={() => void saveProject(true)}
+              >
+                <Play /> Save and start
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

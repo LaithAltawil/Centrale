@@ -1,0 +1,17 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+[profiles.astra]
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+[agents]
+default_subagent_model = "gpt-6-luna"
+max_concurrent_threads_per_session = 4
+max_depth = 1
+[features.multi_agent_v2]
+enabled = true
+wait_agent_enabled = true
+min_wait_timeout_ms = 600000
+default_wait_timeout_ms = 1500000
+max_wait_timeout_ms = 3300000
