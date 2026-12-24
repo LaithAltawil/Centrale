@@ -5,6 +5,11 @@ __pycache__/
 .ruff_cache/
 node_modules/
 dist/
+coverage/
 .env*
 .centrale/
 *.db*
+desktop/build/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/*.exe
+desktop/src-tauri/binaries/centrale-backend-*

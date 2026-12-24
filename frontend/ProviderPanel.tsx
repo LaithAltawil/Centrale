@@ -8,6 +8,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { Provider } from "./registry";
+import { confirmDialog } from "./desktop";
 
 export const providerName = (id: string) =>
   (
@@ -43,7 +44,7 @@ export default function ProviderPanel({
         : "Open the official " +
           providerName(id) +
           " terminal? Enter credentials only in the provider’s own interface. Check providers after you finish.";
-    if (!confirm(message)) return;
+    if (!(await confirmDialog(message, providerName(id)))) return;
     setActive(id);
     try {
       await post("providers/" + id + "/" + kind, { approved: true });
@@ -89,6 +90,22 @@ export default function ProviderPanel({
               {p.available && <small>{p.auth}</small>}
             </div>
             <p>{p.details}</p>
+            {p.capabilities && (
+              <div className="flex gap-1.5 flex-wrap" data-testid={`provider-caps-${p.id}`}>
+                {p.capabilities.read_only && (
+                  <span className="pill">Read-only</span>
+                )}
+                {p.capabilities.workspace_write && (
+                  <span className="pill">Write</span>
+                )}
+                {p.capabilities.streaming && (
+                  <span className="pill">Streaming</span>
+                )}
+                {p.capabilities.measured_usage && (
+                  <span className="pill">Measured usage</span>
+                )}
+              </div>
+            )}
             {p.models.length > 0 && (
               <details>
                 <summary>{p.models.length} models</summary>

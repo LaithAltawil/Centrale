@@ -4,7 +4,11 @@ permissions:
   contents: read
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: backend
@@ -18,7 +22,11 @@ jobs:
       - run: python -m unittest discover -s ../desktop
       - run: python -m ruff check .
   frontend:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: frontend
@@ -28,5 +36,43 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run typecheck
       - run: npm run build
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+      - name: Create cargo check placeholders (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p desktop/src-tauri/binaries frontend/dist
+          test -f desktop/src-tauri/binaries/centrale-backend-x86_64-unknown-linux-gnu || : > desktop/src-tauri/binaries/centrale-backend-x86_64-unknown-linux-gnu
+          test -f frontend/dist/index.html || : > frontend/dist/index.html
+      - name: Create cargo check placeholders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/src-tauri/binaries, frontend/dist | Out-Null
+          $bin = 'desktop/src-tauri/binaries/centrale-backend-x86_64-pc-windows-msvc.exe'
+          if (-not (Test-Path -LiteralPath $bin)) { New-Item -ItemType File -Path $bin | Out-Null }
+          $html = 'frontend/dist/index.html'
+          if (-not (Test-Path -LiteralPath $html)) { New-Item -ItemType File -Path $html | Out-Null }
+      - name: Check desktop crate
+        working-directory: desktop/src-tauri
+        run: cargo check --tests

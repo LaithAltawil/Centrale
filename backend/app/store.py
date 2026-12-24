@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import create_engine
 
@@ -8,6 +8,50 @@ from .registry import clean, schemas, seeds, upgrade_role
 
 def now():
     return datetime.now(UTC).isoformat()
+
+
+_TOTAL_COL_EXPR = (
+    "COALESCE(total_tokens, COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0))"
+)
+_USAGE_COLS = (
+    f"COALESCE(SUM(CASE WHEN source = 'measured' THEN COALESCE(input_tokens, 0) ELSE 0 END), 0), "
+    f"COALESCE(SUM(CASE WHEN source = 'measured' THEN COALESCE(output_tokens, 0) ELSE 0 END), 0), "
+    f"COALESCE(SUM(CASE WHEN source = 'measured' THEN {_TOTAL_COL_EXPR} ELSE 0 END), 0), "
+    "COALESCE(SUM(CASE WHEN source = 'measured' THEN 1 ELSE 0 END), 0), "
+    f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN COALESCE(input_tokens, 0) ELSE 0 END), 0), "
+    f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN COALESCE(output_tokens, 0) ELSE 0 END), 0), "
+    f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN {_TOTAL_COL_EXPR} ELSE 0 END), 0), "
+    "COALESCE(SUM(CASE WHEN source = 'estimated' THEN 1 ELSE 0 END), 0)"
+)
+
+
+def _check_tokens(name, value):
+    if value is not None and (type(value) is not int or value < 0):
+        raise ValueError(f"{name} must be a non-negative integer or None")
+
+
+def _usage_row(row):
+    (
+        mi,
+        mo,
+        mt,
+        mc,
+        ei,
+        eo,
+        et,
+        ec,
+    ) = row
+    return {
+        "measured_input_tokens": mi,
+        "measured_output_tokens": mo,
+        "measured_tokens": mt,
+        "measured_entries": mc,
+        "estimated_input_tokens": ei,
+        "estimated_output_tokens": eo,
+        "estimated_tokens": et,
+        "estimated_entries": ec,
+        "entries": mc + ec,
+    }
 
 
 class Store:
@@ -52,6 +96,50 @@ class Store:
                     ):
                         self.put(kind, replacement | {"version": 2}, c)
                 sql("PRAGMA user_version=2")
+            if sql("PRAGMA user_version").scalar() == 2:
+                sql(
+                    "CREATE TABLE IF NOT EXISTS ledger("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "run_id TEXT NOT NULL, "
+                    "project_id TEXT NOT NULL DEFAULT '', "
+                    "task_id TEXT NOT NULL, "
+                    "provider TEXT NOT NULL, "
+                    "model TEXT NOT NULL DEFAULT '', "
+                    "role TEXT NOT NULL DEFAULT '', "
+                    "input_tokens INTEGER, "
+                    "output_tokens INTEGER, "
+                    "total_tokens INTEGER, "
+                    "source TEXT NOT NULL, "
+                    "created TEXT NOT NULL)"
+                )
+                sql("CREATE INDEX IF NOT EXISTS ledger_created ON ledger(created)")
+                sql("CREATE INDEX IF NOT EXISTS ledger_project ON ledger(project_id)")
+                sql("CREATE INDEX IF NOT EXISTS ledger_provider ON ledger(provider)")
+                sql(
+                    "CREATE TABLE IF NOT EXISTS task_traces("
+                    "seq INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    "run_id TEXT NOT NULL, "
+                    "task_id TEXT NOT NULL, "
+                    "kind TEXT NOT NULL, "
+                    "body TEXT NOT NULL, "
+                    "created TEXT NOT NULL)"
+                )
+                sql(
+                    "CREATE INDEX IF NOT EXISTS trace_run_task "
+                    "ON task_traces(run_id, task_id, seq)"
+                )
+                sql(
+                    "CREATE TABLE IF NOT EXISTS checkpoints("
+                    "run_id TEXT NOT NULL, "
+                    "task_id TEXT NOT NULL, "
+                    "status TEXT NOT NULL, "
+                    "output TEXT NOT NULL DEFAULT '', "
+                    "patch TEXT NOT NULL DEFAULT '', "
+                    "verifier_json TEXT NOT NULL DEFAULT '', "
+                    "updated TEXT NOT NULL, "
+                    "PRIMARY KEY(run_id, task_id))"
+                )
+                sql("PRAGMA user_version=3")
             interrupted = list(
                 sql(
                     "SELECT id FROM summaries WHERE status IN ('running','queued')"
@@ -59,13 +147,31 @@ class Store:
             )
         for key in interrupted:
             run = self.get("runs", key)
-            if run["status"] in ("running", "queued"):
+            if run is None:
+                with self.engine.begin() as c:
+                    raw = c.exec_driver_sql(
+                        "SELECT body FROM summaries WHERE id=?", (key,)
+                    ).scalar()
+                    if raw:
+                        summary = json.loads(raw)
+                        summary["status"] = "failed"
+                        c.exec_driver_sql(
+                            "UPDATE summaries SET status=?, body=? WHERE id=?",
+                            ("failed", json.dumps(summary), key),
+                        )
+                    else:
+                        c.exec_driver_sql(
+                            "UPDATE summaries SET status=? WHERE id=?",
+                            ("failed", key),
+                        )
+                continue
+            if run.get("status") in ("running", "queued"):
                 run.update(
                     status="failed",
                     result="Interrupted on shutdown. Review before submitting again.",
                 )
-                for task in run["tasks"]:
-                    if task["status"] in ["queued", "running", "retrying"]:
+                for task in run.get("tasks", []):
+                    if task.get("status") in ["queued", "running", "retrying"]:
                         task.update(status="cancelled")
                 self.save(run, "", "interrupted", {})
 
@@ -121,17 +227,20 @@ class Store:
         return {k: self.all(k) for k in schemas}
 
     def edit(self, kind, key, item):
-        old = self.get(kind, key) or {}
-        with self.engine.begin() as c:
+        with self.engine.begin() as conn:
+            raw = conn.exec_driver_sql(
+                "SELECT body FROM records WHERE kind=? AND id=?", (kind, key)
+            ).scalar()
+            old = json.loads(raw) if raw else {}
             if item is None:
-                c.exec_driver_sql(
+                conn.exec_driver_sql(
                     "DELETE FROM records WHERE kind=? AND id=?", (kind, key)
                 )
             else:
                 item.update(version=old.get("version", 0) + 1, updated=now())
-                self.put(kind, item, c)
+                self.put(kind, item, conn)
             self.event(
-                c, "", key, "deleted" if item is None else "saved", dict(kind=kind)
+                conn, "", key, "deleted" if item is None else "saved", dict(kind=kind)
             )
         return item
 
@@ -155,3 +264,212 @@ class Store:
                     "SELECT body FROM events WHERE run=? ORDER BY seq", (key,)
                 )
             ]
+
+    def record_ledger(
+        self,
+        run_id: str,
+        project_id: str,
+        task_id: str,
+        provider: str,
+        model: str,
+        role: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        total_tokens: int | None,
+        source: str,
+    ) -> None:
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError("source must be a non-empty string")
+        _check_tokens("input_tokens", input_tokens)
+        _check_tokens("output_tokens", output_tokens)
+        _check_tokens("total_tokens", total_tokens)
+        with self.engine.begin() as c:
+            c.exec_driver_sql(
+                "INSERT INTO ledger("
+                "run_id, project_id, task_id, provider, model, role, "
+                "input_tokens, output_tokens, total_tokens, source, created"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    run_id,
+                    project_id,
+                    task_id,
+                    provider,
+                    model,
+                    role,
+                    input_tokens,
+                    output_tokens,
+                    total_tokens,
+                    source,
+                    now(),
+                ),
+            )
+
+    def usage_summary(
+        self,
+        project_id: str | None = None,
+        provider: str | None = None,
+        days: int = 30,
+    ) -> dict:
+        days = max(1, min(int(days), 3650))
+        cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+        clauses = ["created >= ?"]
+        params: list = [cutoff]
+        if project_id is not None:
+            clauses.append("project_id = ?")
+            params.append(project_id)
+        if provider is not None:
+            clauses.append("provider = ?")
+            params.append(provider)
+        where = " AND ".join(clauses)
+        args = tuple(params)
+        with self.engine.connect() as c:
+            totals = c.exec_driver_sql(
+                f"SELECT {_USAGE_COLS} FROM ledger WHERE {where}", args  # noqa: S608
+            ).fetchone()
+            provider_rows = c.exec_driver_sql(
+                f"SELECT provider, {_USAGE_COLS} FROM ledger "  # noqa: S608
+                f"WHERE {where} GROUP BY provider ORDER BY provider",
+                args,
+            ).fetchall()
+            model_rows = c.exec_driver_sql(
+                f"SELECT provider, model, {_USAGE_COLS} FROM ledger "  # noqa: S608
+                f"WHERE {where} GROUP BY provider, model ORDER BY provider, model",
+                args,
+            ).fetchall()
+            day_rows = c.exec_driver_sql(
+                f"SELECT substr(created, 1, 10) AS day, {_USAGE_COLS} FROM ledger "  # noqa: S608
+                f"WHERE {where} GROUP BY day ORDER BY day",
+                args,
+            ).fetchall()
+        mi, mo, mt, mc, ei, eo, et, ec = totals
+        return {
+            "days": days,
+            "since": cutoff,
+            "measured": {
+                "input_tokens": mi,
+                "output_tokens": mo,
+                "total_tokens": mt,
+                "entries": mc,
+            },
+            "estimated": {
+                "input_tokens": ei,
+                "output_tokens": eo,
+                "total_tokens": et,
+                "entries": ec,
+            },
+            "by_provider": [
+                {"provider": row[0]} | _usage_row(row[1:]) for row in provider_rows
+            ],
+            "by_model": [
+                {"provider": row[0], "model": row[1]} | _usage_row(row[2:])
+                for row in model_rows
+            ],
+            "by_day": [{"day": row[0]} | _usage_row(row[1:]) for row in day_rows],
+        }
+
+    def append_trace(self, run_id: str, task_id: str, kind: str, body: dict) -> dict:
+        created = now()
+        encoded = json.dumps(body)
+        with self.engine.begin() as c:
+            cur = c.exec_driver_sql(
+                "INSERT INTO task_traces(run_id, task_id, kind, body, created) "
+                "VALUES(?,?,?,?,?)",
+                (run_id, task_id, kind, encoded, created),
+            )
+            seq = cur.lastrowid
+        return {
+            "seq": seq,
+            "run_id": run_id,
+            "task_id": task_id,
+            "kind": kind,
+            "body": json.loads(encoded),
+            "created": created,
+        }
+
+    def traces(
+        self,
+        run_id: str,
+        task_id: str | None = None,
+        after_seq: int = 0,
+        limit: int = 200,
+    ) -> list[dict]:
+        limit = max(1, min(int(limit), 500))
+        after_seq = max(0, int(after_seq))
+        clauses = ["run_id = ?", "seq > ?"]
+        params: list = [run_id, after_seq]
+        if task_id is not None:
+            clauses.append("task_id = ?")
+            params.append(task_id)
+        params.append(limit)
+        where = " AND ".join(clauses)
+        with self.engine.connect() as c:
+            rows = c.exec_driver_sql(
+                "SELECT seq, run_id, task_id, kind, body, created "  # noqa: S608
+                f"FROM task_traces WHERE {where} ORDER BY seq ASC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+        return [
+            {
+                "seq": seq,
+                "run_id": r_id,
+                "task_id": t_id,
+                "kind": kind,
+                "body": json.loads(body),
+                "created": created,
+            }
+            for seq, r_id, t_id, kind, body, created in rows
+        ]
+
+    def save_checkpoint(
+        self,
+        run_id: str,
+        task_id: str,
+        status: str,
+        output: str = "",
+        patch: str = "",
+        verifier: dict | list | None = None,
+    ) -> None:
+        verifier_json = json.dumps(verifier) if verifier is not None else ""
+        updated = now()
+        with self.engine.begin() as c:
+            c.exec_driver_sql(
+                "INSERT OR REPLACE INTO checkpoints("
+                "run_id, task_id, status, output, patch, verifier_json, updated"
+                ") VALUES(?,?,?,?,?,?,?)",
+                (run_id, task_id, status, output, patch, verifier_json, updated),
+            )
+
+    def checkpoints(self, run_id: str) -> dict[str, dict]:
+        with self.engine.connect() as c:
+            rows = c.exec_driver_sql(
+                "SELECT task_id, status, output, patch, verifier_json, updated "
+                "FROM checkpoints WHERE run_id=? ORDER BY task_id",
+                (run_id,),
+            ).fetchall()
+        return {
+            task_id: {
+                "task_id": task_id,
+                "status": status,
+                "output": output,
+                "patch": patch,
+                "verifier": json.loads(verifier_json) if verifier_json else None,
+                "updated": updated,
+            }
+            for task_id, status, output, patch, verifier_json, updated in rows
+        }
+
+    def delete_run(self, run_id: str) -> bool:
+        """Delete a run and its operational artifacts, preserving ledger history."""
+        if not run_id:
+            return False
+        with self.engine.begin() as c:
+            deleted_run = c.exec_driver_sql(
+                "DELETE FROM records WHERE kind='runs' AND id=?", (run_id,)
+            ).rowcount
+            deleted_summary = c.exec_driver_sql(
+                "DELETE FROM summaries WHERE id=?", (run_id,)
+            ).rowcount
+            c.exec_driver_sql("DELETE FROM events WHERE run=?", (run_id,))
+            c.exec_driver_sql("DELETE FROM task_traces WHERE run_id=?", (run_id,))
+            c.exec_driver_sql("DELETE FROM checkpoints WHERE run_id=?", (run_id,))
+        return bool(deleted_run or deleted_summary)

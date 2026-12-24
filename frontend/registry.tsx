@@ -21,6 +21,131 @@ import {
   ChevronDown,
 } from "lucide-react";
 import "./library.css";
+import {
+  apiUrl,
+  authHeaders,
+  confirmDialog,
+  initDesktop,
+  saveTextFile,
+} from "./desktop";
+
+export type DagNode = {
+  id: string;
+  agent: string;
+  deps: string[];
+  duty: string;
+  mode: "read-only" | "workspace-write";
+  allowed_paths: string[];
+  verify_commands: string[][];
+  require_approval: boolean;
+  fallback_model: string;
+};
+
+export type VerifierResult = {
+  argv: string[];
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+  passed: boolean;
+  timed_out?: boolean;
+  duration_ms: number;
+};
+
+export type TraceEvent = {
+  seq: number;
+  run_id: string;
+  task_id: string;
+  kind: string;
+  body: Record<string, unknown>;
+  created: string;
+};
+
+export type UsageBucket = {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  entries: number;
+};
+
+export type UsageRow = {
+  provider?: string;
+  model?: string;
+  day?: string;
+  measured_input_tokens: number;
+  measured_output_tokens: number;
+  measured_tokens: number;
+  measured_entries: number;
+  estimated_input_tokens: number;
+  estimated_output_tokens: number;
+  estimated_tokens: number;
+  estimated_entries: number;
+  entries: number;
+};
+
+export type UsageSummary = {
+  days: number;
+  since: string;
+  measured: UsageBucket;
+  estimated: UsageBucket;
+  by_provider: (UsageRow & { provider: string })[];
+  by_model: (UsageRow & { provider: string; model: string })[];
+  by_day: (UsageRow & { day: string })[];
+};
+
+export type SkillManifestItem = {
+  id: string;
+  version: string | number;
+  mode: string;
+};
+
+export type Task = {
+  id: string;
+  deps: string[];
+  profile: string;
+  provider: string;
+  model?: string;
+  status: string;
+  mode?: string;
+  text?: string;
+  error?: string;
+  tokens?: number;
+  source?: string;
+  patch?: string;
+  files?: string[];
+  secret_hits?: string[];
+  verifiers?: VerifierResult[];
+  manifest?: SkillManifestItem[];
+  attempts?: number;
+};
+
+export type Run = {
+  id: string;
+  objective: string;
+  target: string;
+  project?: string;
+  status: string;
+  workspace: string;
+  revision?: string;
+  result: string;
+  created: string;
+  allow_write?: boolean;
+  tasks: Task[];
+};
+
+export type Log = {
+  task: string;
+  status: string;
+  data: unknown;
+  created: string;
+};
+
+export type ProviderCapabilities = {
+  read_only?: boolean;
+  workspace_write?: boolean;
+  streaming?: boolean;
+  reasoning_effort?: boolean;
+  measured_usage?: boolean;
+};
 export const defaults = {
   models: { provider: "", model: "", skills: [], enabled: true },
   roles: {
@@ -79,22 +204,50 @@ export type Provider = {
   auth: string;
   details: string;
   models: string[];
+  capabilities?: ProviderCapabilities;
 };
-export type Registry = Record<Kind, Entry[]> & { providers: Provider[] };
-export async function api(path: string, method = "GET", body?: unknown) {
-  const r = await fetch("/api/" + path, {
+export type Registry = Record<Kind, Entry[]> & {
+  providers: Provider[];
+  projects?: Entry[];
+};
+export async function api<T = unknown>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  await initDesktop();
+  const headers: Record<string, string> = { ...authHeaders() };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const r = await fetch(apiUrl(path), {
     method,
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: JSON.stringify(body),
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const data = await r.json().catch(() => null);
-  if (!r.ok)
+  const text = await r.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!r.ok) {
+    const detail =
+      data && typeof data === "object" && "detail" in data
+        ? (data as { detail: unknown }).detail
+        : null;
     throw Error(
-      typeof data?.detail === "string"
-        ? data.detail
-        : JSON.stringify(data?.detail ?? r.statusText),
+      typeof detail === "string"
+        ? detail
+        : detail != null
+          ? JSON.stringify(detail)
+          : text.trim().slice(0, 300) || r.statusText,
     );
-  return data;
+  }
+  return data as T;
 }
 const labels: Record<string, string> = {
   limit: "Token limit",
@@ -146,6 +299,7 @@ const departmentIcons = [
 ];
 const relation: Record<string, keyof Registry> = {
   provider: "providers",
+  project: "projects",
   role: "roles",
   members: "agents",
   reviewer: "agents",
@@ -229,8 +383,9 @@ export function Catalog({
     const change = (v: Entry[string]) => set({ ...draft, [key]: v });
     const source =
       key === "model" && kind === "agents" ? "models" : relation[key];
+    const sourceItems = source ? (state[source] ?? []) : [];
     const options = source
-      ? state[source].filter((x) => kind !== source || x.id !== draft.id)
+      ? sourceItems.filter((x) => kind !== source || x.id !== draft.id)
       : [];
     const choices = options.map((x) => (
       <option key={x.id} value={x.id}>
@@ -273,7 +428,7 @@ export function Catalog({
         <label key={key}>
           Keywords (comma separated)
           <input
-            defaultValue={value.join(", ")}
+            value={value.join(", ")}
             onChange={(e) =>
               change(
                 e.target.value
@@ -327,16 +482,18 @@ export function Catalog({
         {key === "id" ? "ID" : label}
         {source ? (
           <select
-            value={value ?? ""}
+            value={String(value ?? "")}
             required={key !== "reviewer" && kind !== "skills"}
             onChange={(e) => change(e.target.value)}
           >
             <option value="">
-              {kind === "skills"
-                ? "All providers"
-                : key === "reviewer"
-                  ? "None"
-                  : "Choose…"}
+              {key === "project"
+                ? "All projects"
+                : kind === "skills"
+                  ? "All providers"
+                  : key === "reviewer"
+                    ? "None"
+                    : "Choose…"}
             </option>
             {choices}
           </select>
@@ -457,7 +614,7 @@ export function Catalog({
                 if (file)
                   void save(async () =>
                     api("skills/import", "POST", {
-                      markdown: await file.text(),
+                      content: await file.text(),
                     }),
                   );
                 e.target.value = "";
@@ -587,16 +744,30 @@ export function Catalog({
                   </details>
                 )}
               {kind === "skills" && (
-                <a
+                <button
+                  type="button"
                   className="btn mt-4"
-                  href={
-                    "/api/skills/" + encodeURIComponent(item.id) + "/export"
-                  }
-                  download="SKILL.md"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await initDesktop();
+                        const res = await fetch(
+                          apiUrl(
+                            "skills/" + encodeURIComponent(item.id) + "/export",
+                          ),
+                          { headers: authHeaders() },
+                        );
+                        if (!res.ok) throw Error(res.statusText);
+                        await saveTextFile("SKILL.md", await res.text());
+                      } catch (e) {
+                        fail(String(e));
+                      }
+                    })();
+                  }}
                 >
                   <ArrowDownToLine />
                   Export
-                </a>
+                </button>
               )}
             </article>
           );
@@ -714,12 +885,19 @@ export function Catalog({
                 <button
                   disabled={busy}
                   type="button"
-                  onClick={() =>
-                    confirm("Delete " + draft.name + "?") &&
-                    save(() =>
-                      api(kind + "/" + encodeURIComponent(draft.id), "DELETE"),
-                    )
-                  }
+                  data-testid="catalog-delete-btn"
+                  onClick={() => {
+                    void (async () => {
+                      if (await confirmDialog("Delete " + draft.name + "?", "Confirm deletion")) {
+                        void save(() =>
+                          api(
+                            kind + "/" + encodeURIComponent(draft.id),
+                            "DELETE",
+                          ),
+                        );
+                      }
+                    })();
+                  }}
                 >
                   <Trash2 />
                   Delete

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -5,44 +6,233 @@ import {
   XAxis,
   YAxis,
   Tooltip,
+  Legend,
 } from "recharts";
-import type { Run } from "./main";
-export default function Usage({ runs }: { runs: Run[] }) {
-  const tasks = runs.flatMap((r) => r.tasks);
-  const rows = Array.from(new Set(tasks.map((t) => t.provider))).map(
-    (provider) => {
-      const group = tasks.filter((t) => t.provider === provider);
-      return {
-        provider,
-        tokens: group.reduce((a, t) => a + (t.tokens ?? 0), 0),
-        tasks: group.length,
-        sources: [...new Set(group.map((t) => t.source || "unreported"))].join(
-          ", ",
-        ),
-      };
-    },
-  );
+import { api, type Entry, type Provider, type UsageSummary } from "./registry";
+import { providerName } from "./ProviderPanel";
+
+export type UsageProps = {
+  projects?: Entry[];
+  providers?: Provider[];
+};
+
+export default function Usage({ projects = [], providers = [] }: UsageProps) {
+  const [project, setProject] = useState("");
+  const [provider, setProvider] = useState("");
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState<UsageSummary | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams();
+    params.set("days", String(days));
+    if (project) params.set("project", project);
+    if (provider) params.set("provider", provider);
+    setLoading(true);
+    setError("");
+    api<UsageSummary>("usage?" + params.toString())
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((e) => {
+        if (active) setError(String(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project, provider, days]);
+
+  const providerChoices = providers.length
+    ? providers.map((p) => p.id)
+    : Array.from(
+        new Set((data?.by_provider ?? []).map((r) => r.provider)),
+      ).sort();
+
   return (
-    <article>
-      <h2>Tokens by provider</h2>
-      <p>
-        {runs.length} sessions · {tasks.length} tasks ·{" "}
-        {tasks.filter((t) => t.tokens == null).length} missing token counts
-      </p>
-      <ResponsiveContainer width="100%" height={260}>
-        <BarChart data={rows}>
-          <XAxis dataKey="provider" />
-          <YAxis />
-          <Tooltip />
-          <Bar dataKey="tokens" fill="#515bea" radius={6} />
-        </BarChart>
-      </ResponsiveContainer>
-      {rows.map((r) => (
-        <p key={r.provider}>
-          {r.provider} · {r.tasks} tasks · {r.tokens.toLocaleString()} tokens ·{" "}
-          {r.sources}
-        </p>
-      ))}
-    </article>
+    <div className="stack" data-testid="usage-view">
+      <div className="toolbar justify-start">
+        <select
+          aria-label="Filter by project"
+          value={project}
+          onChange={(e) => setProject(e.target.value)}
+        >
+          <option value="">All projects</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by provider"
+          value={provider}
+          onChange={(e) => setProvider(e.target.value)}
+        >
+          <option value="">All providers</option>
+          {providerChoices.map((id) => (
+            <option key={id} value={id}>
+              {providerName(id)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Date range"
+          value={days}
+          onChange={(e) => setDays(Number(e.target.value))}
+        >
+          <option value={7}>Last 7 days</option>
+          <option value={30}>Last 30 days</option>
+          <option value={90}>Last 90 days</option>
+          <option value={365}>Last 365 days</option>
+        </select>
+      </div>
+
+      {error && <p role="alert">{error}</p>}
+      {loading && !data && <p>Loading usage ledger…</p>}
+
+      {data && (
+        <>
+          <div className="usage-kpis">
+            <article className="usage-kpi measured" data-testid="usage-measured">
+              <small>Measured tokens (reported by CLI)</small>
+              <strong>{data.measured.total_tokens.toLocaleString()}</strong>
+              <p>
+                {data.measured.entries} entries ·{" "}
+                {data.measured.input_tokens.toLocaleString()} in /{" "}
+                {data.measured.output_tokens.toLocaleString()} out
+              </p>
+            </article>
+            <article className="usage-kpi estimated" data-testid="usage-estimated">
+              <small>Estimated tokens (separate, never summed with measured)</small>
+              <strong>{data.estimated.total_tokens.toLocaleString()}</strong>
+              <p>
+                {data.estimated.entries} entries ·{" "}
+                {data.estimated.input_tokens.toLocaleString()} in /{" "}
+                {data.estimated.output_tokens.toLocaleString()} out
+              </p>
+            </article>
+          </div>
+
+          <article>
+            <h2>Tokens by provider</h2>
+            <p>
+              Window: last {data.days} days (since{" "}
+              {new Date(data.since).toLocaleDateString()})
+            </p>
+            {data.by_provider.length === 0 ? (
+              <p>No ledger entries for this filter.</p>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={data.by_provider}>
+                    <XAxis dataKey="provider" />
+                    <YAxis />
+                    <Tooltip />
+                    <Legend />
+                    <Bar
+                      dataKey="measured_tokens"
+                      name="Measured"
+                      fill="#504bdd"
+                      radius={6}
+                    />
+                    <Bar
+                      dataKey="estimated_tokens"
+                      name="Estimated"
+                      fill="#e59a24"
+                      radius={6}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+                <div className="usage-table-wrap">
+                  <table className="usage-table">
+                    <thead>
+                      <tr>
+                        <th>Provider</th>
+                        <th>Measured</th>
+                        <th>Measured entries</th>
+                        <th>Estimated</th>
+                        <th>Estimated entries</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.by_provider.map((r) => (
+                        <tr key={r.provider}>
+                          <td>{providerName(r.provider)}</td>
+                          <td>{r.measured_tokens.toLocaleString()}</td>
+                          <td>{r.measured_entries}</td>
+                          <td>{r.estimated_tokens.toLocaleString()}</td>
+                          <td>{r.estimated_entries}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </article>
+
+          {data.by_day.length > 0 && (
+            <article>
+              <h2>Daily usage</h2>
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={data.by_day}>
+                  <XAxis dataKey="day" />
+                  <YAxis />
+                  <Tooltip />
+                  <Legend />
+                  <Bar
+                    dataKey="measured_tokens"
+                    name="Measured"
+                    fill="#187452"
+                    radius={4}
+                  />
+                  <Bar
+                    dataKey="estimated_tokens"
+                    name="Estimated"
+                    fill="#d97706"
+                    radius={4}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </article>
+          )}
+
+          {data.by_model.length > 0 && (
+            <article>
+              <h2>By model</h2>
+              <div className="usage-table-wrap">
+                <table className="usage-table">
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th>Measured</th>
+                      <th>Estimated</th>
+                      <th>Entries</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.by_model.map((r) => (
+                      <tr key={`${r.provider}:${r.model}`}>
+                        <td>{providerName(r.provider)}</td>
+                        <td>{r.model || "CLI default"}</td>
+                        <td>{r.measured_tokens.toLocaleString()}</td>
+                        <td>{r.estimated_tokens.toLocaleString()}</td>
+                        <td>{r.entries}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          )}
+        </>
+      )}
+    </div>
   );
 }

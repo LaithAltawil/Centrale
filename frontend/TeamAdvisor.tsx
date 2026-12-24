@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { UsersRound, ArrowRight } from "lucide-react";
 import { api, type Registry } from "./registry";
+import { confirmDialog } from "./desktop";
 import { providerName } from "./ProviderPanel";
 
 type Pick = {
@@ -35,16 +36,17 @@ export default function TeamAdvisor({
   async function suggest() {
     if (
       advisor &&
-      !confirm(
+      !(await confirmDialog(
         "Send this objective, eligible role descriptions, project and app instructions, and applicable skills to the chosen advisor? This uses provider quota. No repository files are attached.",
-      )
+        "Confirm advisor request",
+      ))
     )
       return;
     setBusy(true);
     setError("");
     setPick(undefined);
     try {
-      const result: Pick = await api("suggest", "POST", {
+      const result = await api<Pick>("suggest", "POST", {
         project,
         objective,
         advisor,

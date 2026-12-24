@@ -1,8 +1,8 @@
 .projects-page {
-  --project-accent: #5146e5;
-  --project-ink: #202943;
-  --project-muted: #586781;
-  --project-line: #dce2ee;
+  --project-accent: var(--accent, #5146e5);
+  --project-ink: var(--ink, #202943);
+  --project-muted: var(--muted, #586781);
+  --project-line: var(--line, #dce2ee);
   color: var(--project-ink);
   display: flex;
   flex-direction: column;

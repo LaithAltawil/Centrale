@@ -8,9 +8,11 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.request
+import weakref
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -21,8 +23,16 @@ _PACKAGES = {
 _MANIFEST = (
     "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
 )
-_LOCKS: dict[str, asyncio.Lock] = {}
+_LOCKS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[str, asyncio.Lock]
+] = weakref.WeakKeyDictionary()
 _MAX_DOWNLOAD = 512 * 1024 * 1024
+
+
+def _lock_for(name: str) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    bucket = _LOCKS.setdefault(loop, {})
+    return bucket.setdefault(name, asyncio.Lock())
 
 
 def _check_name(name: str) -> None:
@@ -41,21 +51,29 @@ def _platform() -> str:
 
 
 def _root() -> Path:
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA")
-        if not base:
-            raise RuntimeError("LOCALAPPDATA is unavailable")
-        parent = Path(base)
+    data_dir = os.environ.get("CENTRALE_DATA_DIR")
+    if data_dir:
+        parent = Path(data_dir)
+        if not parent.is_absolute():
+            raise RuntimeError("CENTRALE_DATA_DIR must be absolute")
+        root = (parent / "runtimes").resolve()
     else:
-        parent = Path(
-            os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))
-        )
-    if not parent.is_absolute():
-        raise RuntimeError("Runtime data directory must be absolute")
-    root = (parent / "Centrale" / "runtimes").resolve()
-    project = Path(__file__).resolve().parents[2]
-    if root.is_relative_to(project):
-        raise RuntimeError("Runtime data must be outside the project")
+        if os.name == "nt":
+            base = os.environ.get("LOCALAPPDATA")
+            if not base:
+                raise RuntimeError("LOCALAPPDATA is unavailable")
+            parent = Path(base)
+        else:
+            parent = Path(
+                os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))
+            )
+        if not parent.is_absolute():
+            raise RuntimeError("Runtime data directory must be absolute")
+        root = (parent / "Centrale" / "runtimes").resolve()
+    if not getattr(sys, "frozen", False):
+        project = Path(__file__).resolve().parents[2]
+        if root.is_relative_to(project):
+            raise RuntimeError("Runtime data must be outside the project")
     return root
 
 
@@ -245,33 +263,63 @@ async def _install_npm(name: str, stage: Path) -> None:
     global_config.unlink()
 
 
+async def _install_unlocked(name: str) -> None:
+    if command(name):
+        return
+    root = _root()
+    root.mkdir(parents=True, exist_ok=True)
+    destination = root / name
+    if destination.exists() or destination.is_symlink():
+        raise RuntimeError(
+            "Incomplete runtime exists; remove it before reinstalling"
+        )
+    with tempfile.TemporaryDirectory(prefix=name + "-", dir=root) as temp:
+        stage = Path(temp) / "runtime"
+        stage.mkdir()
+        if name == "agy":
+            # Wait for the worker before cleaning up its staging directory on cancellation.
+            task = asyncio.create_task(asyncio.to_thread(_install_agy, stage))
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                raise
+        else:
+            await _install_npm(name, stage)
+        entry = _entry(name, stage)
+        if not entry.is_file():
+            raise RuntimeError("Installed runtime entry point is missing")
+        stage.rename(destination)
+
+
 async def install(name: str) -> None:
     _check_name(name)
     _platform()
-    async with _LOCKS.setdefault(name, asyncio.Lock()):
-        if command(name):
-            return
-        root = _root()
-        root.mkdir(parents=True, exist_ok=True)
-        destination = root / name
-        if destination.exists() or destination.is_symlink():
-            raise RuntimeError(
-                "Incomplete runtime exists; remove it before reinstalling"
-            )
-        with tempfile.TemporaryDirectory(prefix=name + "-", dir=root) as temp:
-            stage = Path(temp) / "runtime"
-            stage.mkdir()
-            if name == "agy":
-                # Wait for the worker before cleaning up its staging directory on cancellation.
-                task = asyncio.create_task(asyncio.to_thread(_install_agy, stage))
-                try:
-                    await asyncio.shield(task)
-                except asyncio.CancelledError:
-                    await task
-                    raise
-            else:
-                await _install_npm(name, stage)
-            entry = _entry(name, stage)
-            if not entry.is_file():
-                raise RuntimeError("Installed runtime entry point is missing")
-            stage.rename(destination)
+    async with _lock_for(name):
+        await _install_unlocked(name)
+
+
+def uninstall(name: str) -> None:
+    _check_name(name)
+    root = _root()
+    target = root / name
+    if target.is_symlink():
+        target.unlink()
+        return
+    safe_target = _inside(root, Path(name))
+    if safe_target.parent != root.resolve():
+        raise RuntimeError("Runtime path escapes its directory")
+    if safe_target.is_dir():
+        shutil.rmtree(safe_target)
+    elif safe_target.exists():
+        safe_target.unlink()
+
+
+async def repair(name: str) -> dict:
+    _check_name(name)
+    _platform()
+    async with _lock_for(name):
+        uninstall(name)
+        await _install_unlocked(name)
+        cmd = command(name)
+        return {"name": name, "installed": bool(cmd), "command": cmd}

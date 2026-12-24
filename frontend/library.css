@@ -1,8 +1,8 @@
 .catalog-library {
-  --lib-accent: #5146e5;
-  --lib-ink: #202943;
-  --lib-muted: #586781;
-  --lib-line: #dce2ee;
+  --lib-accent: var(--accent, #5146e5);
+  --lib-ink: var(--ink, #202943);
+  --lib-muted: var(--muted, #586781);
+  --lib-line: var(--line, #dce2ee);
   color: var(--lib-ink);
   display: flex;
   flex-direction: column;
@@ -13,9 +13,9 @@
   align-items: center;
   gap: 16px;
   padding: 23px 25px;
-  border: 1px solid #dcdcf6;
+  border: 1px solid var(--lib-line);
   border-radius: 17px;
-  background: linear-gradient(110deg, #f1efff, #f7f9ff 75%);
+  background: var(--surface, white);
 }
 .library-intro-icon,
 .library-icon {

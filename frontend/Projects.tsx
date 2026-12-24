@@ -13,8 +13,10 @@ import {
   ChevronDown,
   Check,
   Layers3,
+  Trash2,
 } from "lucide-react";
 import { api, type Entry, type Registry } from "./registry";
+import { confirmDialog, isTauri, pickFolder } from "./desktop";
 import "./projects.css";
 
 type ProjectState = Registry & { projects: Entry[]; policies: Entry[] };
@@ -183,7 +185,7 @@ export default function Projects({
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const policy = state.policies?.find((item) => item.id === "default");
-  const projects = state.projects ?? [];
+  const projects = useMemo(() => state.projects ?? [], [state.projects]);
   const visible = useMemo(
     () =>
       projects.filter((item) =>
@@ -194,8 +196,6 @@ export default function Projects({
       ),
     [projects, query],
   );
-  const nameFor = (entries: Entry[], id: string) =>
-    entries.find((entry) => entry.id === id)?.name ?? id;
   useEffect(() => {
     if (!draft) return;
     const onKey = (event: KeyboardEvent) => {
@@ -261,6 +261,29 @@ export default function Projects({
     } finally {
       setBusy(false);
     }
+  }
+  async function deleteProject(id: string, name: string) {
+    const ok = await confirmDialog(
+      `Delete project "${name}"? Runs referencing it will remain in history.`,
+      "Delete project",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`projects/${encodeURIComponent(id)}`, "DELETE");
+      setDraft(null);
+      setNotice("Project deleted.");
+      reload();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function browseWorkspace() {
+    const chosen = await pickFolder("Select project repository root");
+    if (chosen) update("workspace", chosen);
   }
   const update = <K extends keyof Project>(key: K, value: Project[K]) =>
     setDraft((current) => (current ? { ...current, [key]: value } : current));
@@ -359,14 +382,25 @@ export default function Projects({
               <span className="project-icon">
                 <FolderKanban />
               </span>
-              <button
-                type="button"
-                aria-label={`Edit ${item.name}`}
-                title="Edit project"
-                onClick={() => openProject(item)}
-              >
-                <Pencil />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={`Edit ${item.name}`}
+                  title="Edit project"
+                  onClick={() => openProject(item)}
+                >
+                  <Pencil />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete ${item.name}`}
+                  title="Delete project"
+                  disabled={busy}
+                  onClick={() => void deleteProject(item.id, item.name)}
+                >
+                  <Trash2 />
+                </button>
+              </div>
             </div>
             <h2>{item.name}</h2>
             <p className="project-objective">
@@ -444,11 +478,24 @@ export default function Projects({
             </label>
             <label>
               Workspace path
-              <input
-                value={draft.workspace}
-                onChange={(e) => update("workspace", e.target.value)}
-                placeholder="C:/Projects/workspace"
-              />
+              <div className="flex items-center gap-2 mt-1.5">
+                <input
+                  className="flex-1"
+                  style={{ marginTop: 0 }}
+                  value={draft.workspace}
+                  onChange={(e) => update("workspace", e.target.value)}
+                  placeholder="C:/Projects/workspace"
+                />
+                {isTauri() && (
+                  <button
+                    type="button"
+                    onClick={() => void browseWorkspace()}
+                    data-testid="project-browse-folder"
+                  >
+                    <FolderOpen /> Browse
+                  </button>
+                )}
+              </div>
             </label>
             <label>
               Project objective
@@ -492,6 +539,17 @@ export default function Projects({
             />
             {error && <p role="alert">{error}</p>}
             <div className="project-button-row">
+              {editing && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="mr-auto"
+                  data-testid="project-delete-btn"
+                  onClick={() => void deleteProject(draft.id, draft.name)}
+                >
+                  <Trash2 /> Delete
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
