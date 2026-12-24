@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, WebSocket
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -22,6 +22,9 @@ root = Path(__file__).resolve().parents[2]
 _VERSION = "1.0.0"
 _MAX_STATE_RUNS = 50
 _CONCURRENCY_LIMIT = 4
+_TAURI_ORIGINS = frozenset(
+    {"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
+)
 _CSP = (
     "default-src 'self'; "
     "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*; "
@@ -81,12 +84,27 @@ class _ClientChannel:
     refresh_pending: bool = False
 
 
-def local(scope):
+def local(scope, allow_tauri: bool = False):
     headers = scope.headers
     origin = headers.get("origin")
+    if allow_tauri and origin in _TAURI_ORIGINS:
+        return True
     return headers.get("sec-fetch-site") != "cross-site" and (
         not origin or origin == "http://" + headers.get("host", "")
     )
+
+
+def _apply_cors_headers(response, origin: str | None, allow_tauri: bool) -> None:
+    if allow_tauri and origin in _TAURI_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PUT, DELETE, OPTIONS"
+        )
+        response.headers["Access-Control-Allow-Headers"] = (
+            "Content-Type, X-Centrale-Token"
+        )
+        response.headers["Access-Control-Max-Age"] = "600"
+        response.headers["Vary"] = "Origin"
 
 
 def _apply_security_headers(response, path: str) -> None:
@@ -181,9 +199,17 @@ def create_app(path=None):
     @app.middleware("http")
     async def protect(request, call_next):
         req_path = request.url.path
-        if not local(request):
+        allow_tauri = bool(token)
+        origin = request.headers.get("origin")
+        if not local(request, allow_tauri=allow_tauri):
             resp = JSONResponse({"detail": "Same origin required"}, 403)
             _apply_security_headers(resp, req_path)
+            _apply_cors_headers(resp, origin, allow_tauri)
+            return resp
+        if allow_tauri and request.method == "OPTIONS" and origin in _TAURI_ORIGINS:
+            resp = Response(status_code=204)
+            _apply_security_headers(resp, req_path)
+            _apply_cors_headers(resp, origin, allow_tauri)
             return resp
         if (
             token
@@ -194,9 +220,11 @@ def create_app(path=None):
             if not provided or not hmac.compare_digest(provided, token):
                 resp = JSONResponse({"detail": "Unauthorized"}, 401)
                 _apply_security_headers(resp, req_path)
+                _apply_cors_headers(resp, origin, allow_tauri)
                 return resp
         response = await call_next(request)
         _apply_security_headers(response, req_path)
+        _apply_cors_headers(response, origin, allow_tauri)
         return response
 
     @app.exception_handler(ValueError)
@@ -209,7 +237,7 @@ def create_app(path=None):
 
     @app.websocket("/ws")
     async def socket(ws: WebSocket):
-        if not local(ws):
+        if not local(ws, allow_tauri=bool(token)):
             await ws.close(code=1008)
             return
         if token:

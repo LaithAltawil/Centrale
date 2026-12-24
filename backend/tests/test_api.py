@@ -851,3 +851,93 @@ def test_usage_separates_measured_and_estimated_and_capabilities(tmp_path, monke
         assert usage["measured"]["entries"] == 1
         assert usage["estimated"]["total_tokens"] > 0
         assert usage["estimated"]["entries"] == 1
+
+
+def test_tauri_origin_cors_and_ws_auth(tmp_path, monkeypatch):
+    # Without CENTRALE_TOKEN, tauri.localhost origin is rejected (403)
+    monkeypatch.delenv("CENTRALE_TOKEN", raising=False)
+    with client_for(tmp_path / "tauri-no-token.db") as client:
+        denied = client.get(
+            "/api/state",
+            headers={
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+        assert denied.status_code == 403
+
+    # With CENTRALE_TOKEN set: evil origin still rejected (403), missing/bad token rejected (401)
+    token = "tauri-test-token-123"
+    monkeypatch.setenv("CENTRALE_TOKEN", token)
+    with client_for(tmp_path / "tauri-token.db") as client:
+        evil = client.get(
+            "/api/state",
+            headers={
+                "Origin": "https://evil.example",
+                "Sec-Fetch-Site": "cross-site",
+                "X-Centrale-Token": token,
+            },
+        )
+        assert evil.status_code == 403
+
+        no_tok = client.get(
+            "/api/state",
+            headers={
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        )
+        assert no_tok.status_code == 401
+        assert no_tok.headers["access-control-allow-origin"] == "http://tauri.localhost"
+
+        bad_tok = client.get(
+            "/api/state",
+            headers={
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+                "X-Centrale-Token": "wrong",
+            },
+        )
+        assert bad_tok.status_code == 401
+
+        # Preflight OPTIONS succeeds without token header and returns CORS headers
+        preflight = client.options(
+            "/api/state",
+            headers={
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "X-Centrale-Token",
+            },
+        )
+        assert preflight.status_code == 204
+        assert (
+            preflight.headers["access-control-allow-origin"] == "http://tauri.localhost"
+        )
+        assert (
+            "X-Centrale-Token" in preflight.headers["access-control-allow-headers"]
+        )
+
+        # Authenticated GET from Tauri origin succeeds with CORS header
+        ok = client.get(
+            "/api/state",
+            headers={
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+                "X-Centrale-Token": token,
+            },
+        )
+        assert ok.status_code == 200
+        assert ok.headers["access-control-allow-origin"] == "http://tauri.localhost"
+        assert ok.headers["vary"] == "Origin"
+
+        # Authenticated WebSocket from Tauri origin connects cleanly
+        with client.websocket_connect(
+            f"/ws?token={token}",
+            headers={
+                "Host": "127.0.0.1",
+                "Origin": "http://tauri.localhost",
+                "Sec-Fetch-Site": "cross-site",
+            },
+        ) as ws:
+            assert ws is not None
