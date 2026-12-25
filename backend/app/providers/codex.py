@@ -35,6 +35,7 @@ def cached_models() -> list[str]:
 class Codex(Adapter):
     name = "codex"
     label = "Codex"
+    probe_before_run = True
     cache_probe = True
     capabilities = dict(
         read_only=True,

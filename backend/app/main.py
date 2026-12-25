@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -20,6 +21,8 @@ from .workspace import isolated, validate_workspace
 
 root = Path(__file__).resolve().parents[2]
 _VERSION = "1.0.0"
+_QUOTA_INTERVAL = 300
+_QUOTA_PAUSE = 10  # Several steps finishing together cause one refresh.
 _MAX_STATE_RUNS = 50
 _CONCURRENCY_LIMIT = 4
 _TAURI_ORIGINS = frozenset(
@@ -134,7 +137,11 @@ def _resolve_db_path(path=None) -> Path:
 
 def _attach_capabilities(rows: list[dict]) -> list[dict]:
     return [
-        {**row, "capabilities": providers.CAPABILITIES.get(row.get("id", ""), {})}
+        {
+            **row,
+            "capabilities": providers.CAPABILITIES.get(row.get("id", ""), {}),
+            "quota": providers.last_quota(row.get("id", "")),
+        }
         for row in rows
     ]
 
@@ -147,6 +154,7 @@ def create_app(path=None):
     gate = asyncio.Semaphore(_CONCURRENCY_LIMIT)
     state_lock = asyncio.Lock()
     installing_active = False
+    quota_wake = asyncio.Event()
     token = os.getenv("CENTRALE_TOKEN", "")
 
     def broadcast(payload: dict) -> None:
@@ -177,7 +185,21 @@ def create_app(path=None):
     async def refresh():
         diagnostics[:] = _attach_capabilities(await providers.diagnostics())
         notify()
+        quota_wake.set()
         return diagnostics
+
+    async def watch_quotas():
+        """Refresh allowances after work and every few minutes while the UI is open."""
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(quota_wake.wait(), _QUOTA_INTERVAL)
+            if not quota_wake.is_set() and not clients:
+                continue
+            quota_wake.clear()
+            for row in [r for r in diagnostics if r.get("available")]:
+                row["quota"] = await providers.read_quota(row["id"])
+            notify()
+            await asyncio.sleep(_QUOTA_PAUSE)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -186,8 +208,9 @@ def create_app(path=None):
         file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         db = Store(file)
         probe = asyncio.create_task(refresh())
+        quotas = asyncio.create_task(watch_quotas())
         yield
-        pending = [probe, *jobs.values()]
+        pending = [probe, quotas, *jobs.values()]
         for job in pending:
             job.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
@@ -312,7 +335,7 @@ def create_app(path=None):
     @app.post("/api/providers/{name}/install")
     async def install_runtime(name: str, body: ConsentBody):
         nonlocal installing_active
-        if name not in {"codex", "deepcode", "agy"} or not body.approved:
+        if name not in {"codex", "deepcode", "agy", "opencode"} or not body.approved:
             raise HTTPException(403, "Select and confirm an official CLI")
         async with state_lock:
             if installing_active or jobs:
@@ -699,6 +722,8 @@ def create_app(path=None):
                     exc.tokens = result.get("tokens")
                     exc.cached_tokens = result.get("cached_tokens")
                 raise
+            finally:
+                quota_wake.set()
 
         try:
             async with gate:

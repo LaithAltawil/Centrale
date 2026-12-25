@@ -1049,3 +1049,125 @@ li:not(:last-child) > .stage::after {
   margin: 10px 0;
   font-size: 14px;
 }
+
+/* Remaining allowance. On dark surfaces only a low limit is yellow. */
+aside,
+:root[data-theme="dark"] {
+  --quota-ok: #b3c6bf;
+  --quota-low: var(--signal);
+}
+.quota {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.quota-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.quota-text b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.quota-text svg {
+  width: 13px;
+  height: 13px;
+}
+.quota small {
+  font-size: 12px;
+}
+.quota-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--idle-bg);
+  overflow: hidden;
+}
+.quota-track span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--quota-ok, var(--accent));
+}
+.quota-track.low span {
+  background: var(--quota-low, var(--warn-line));
+}
+.quota-track.empty {
+  background: var(--bad-bg);
+}
+.quota-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 28px;
+  margin-top: 14px;
+}
+.quota-grid section {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+}
+.quota-grid h3 {
+  font-weight: 600;
+}
+.quota-grid p {
+  margin: 0;
+  font-size: 14px;
+}
+.quota-group {
+  display: grid;
+  gap: 10px;
+}
+.quota-group strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.quota-silent {
+  display: grid;
+  gap: 8px;
+  margin: 24px 0 0;
+  font-size: 14px;
+}
+.quota-silent div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.quota-silent dt {
+  min-width: 110px;
+  font-weight: 600;
+}
+.quota-silent dd {
+  margin: 0;
+  color: var(--muted);
+}
+aside .quota-summary {
+  display: grid;
+  gap: 14px;
+  margin-top: auto;
+  padding: 12px;
+  text-align: left;
+  color: #edf2ef;
+}
+aside .quota-summary + .sidebar-foot {
+  margin-top: 0;
+}
+aside .quota-summary small {
+  color: #b3c6bf;
+}
+aside .quota-track {
+  background: #2b4d45;
+}
+aside .quota-summary svg {
+  color: var(--signal);
+}
+@media (max-width: 760px) {
+  aside .quota-summary {
+    display: none;
+  }
+}

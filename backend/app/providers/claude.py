@@ -4,6 +4,7 @@ import json
 import os
 import re
 
+from . import quota
 from .base import Adapter, Command, Status, ensure_policy
 from .common import (
     ProviderError,
@@ -73,6 +74,8 @@ class Claude(Adapter):
     label = "Claude Code"
     managed = False
     check_always = True
+    probe_timeout = 30
+    probe_before_run = True
     capabilities = dict(
         read_only=True,
         workspace_write=True,
@@ -204,6 +207,26 @@ class Claude(Adapter):
                     "Claude Code used a tool before reporting its restrictions.",
                     error_kind="policy",
                 )
+
+    def quota_from_event(self, event):
+        if event.get("type") != "rate_limit_event":
+            return None
+        info = event.get("rate_limit_info")
+        windows = info.get("unifiedWindows") if isinstance(info, dict) else None
+        if not isinstance(windows, dict):
+            # Older and documented shape: only the limit that currently applies.
+            if not isinstance(info, dict) or not isinstance(info.get("rateLimitType"), str):
+                return None
+            windows = {info["rateLimitType"]: info}
+        rows = []
+        for key, period in (("five_hour", "5h"), ("seven_day", "weekly")):
+            row = windows.get(key)
+            used = row.get("utilization") if isinstance(row, dict) else None
+            if type(used) in (int, float):
+                rows.append(
+                    quota.window("All models", period, 1 - used, row.get("resetsAt"))
+                )
+        return quota.report(rows, "last_run")
 
     def parse_event(self, event):
         kind = event.get("type")

@@ -1,4 +1,6 @@
 import { Moon, RefreshCw, Sun } from "lucide-react";
+import type { Provider } from "../api/types";
+import { QuotaSummary } from "../features/quota/QuotaPanel";
 import Logo from "../ui/Logo";
 import { labels, sectionOf, sections, type Page } from "./pages";
 import type { Theme } from "./useTheme";
@@ -6,6 +8,7 @@ import type { Theme } from "./useTheme";
 export default function Navigation({
   page,
   navigate,
+  providers,
   status,
   offline,
   theme,
@@ -14,6 +17,7 @@ export default function Navigation({
 }: {
   page: Page;
   navigate: (page: Page) => void;
+  providers: Provider[];
   status: string;
   offline: boolean;
   theme: Theme;
@@ -40,6 +44,7 @@ export default function Navigation({
           </button>
         ))}
       </nav>
+      <QuotaSummary providers={providers} onOpen={() => navigate("usage")} />
       <div className="sidebar-foot">
         <span className={offline ? "connection offline" : "connection"}>
           {status}

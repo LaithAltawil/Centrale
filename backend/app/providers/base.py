@@ -1,6 +1,7 @@
 """The small interface every CLI adapter implements."""
 
 import shutil
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from .. import runtimes
@@ -25,6 +26,7 @@ class Command:
     data: bytes
     expected: dict = field(default_factory=dict)  # what the CLI must report back
     state: dict = field(default_factory=dict)
+    env: dict[str, str] = field(default_factory=dict)
 
 
 class Adapter:
@@ -33,6 +35,9 @@ class Adapter:
     blocked: str = ""  # A reason here means the provider can never run.
     managed = True  # Centrale can install and update this CLI itself.
     cache_probe = False
+    probe_timeout = 12
+    probe_before_run = False  # Check sign-in, policy and version before spending.
+    model_pattern = common._MODEL
     check_always = False  # Read events even when nobody listens to them.
     capabilities: dict[str, bool] = {}
 
@@ -44,6 +49,11 @@ class Adapter:
     def env(self) -> dict[str, str]:
         """Extra variables for this provider's process only."""
         return {}
+
+    @contextmanager
+    def session(self):
+        """Variables for one process, plus anything that must be removed after it."""
+        yield self.env()
 
     async def auth_status(self, binary, run) -> Status:
         return Status(details=self.blocked)
@@ -65,6 +75,14 @@ class Adapter:
 
     def classify_error(self, text, code=None, **kwargs) -> str:
         return common.classify_error(text, code, **kwargs)
+
+    async def quota(self, binary, run) -> dict | None:
+        """Remaining allowance from a documented command that uses no tokens."""
+        return None
+
+    def quota_from_event(self, event: dict) -> dict | None:
+        """Remaining allowance that a normal run reported on its own."""
+        return None
 
     def login_argv(self, operation: str) -> list[str] | None:
         """Arguments that open the vendor's own sign-in; None if not offered."""

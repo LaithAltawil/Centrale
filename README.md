@@ -1,112 +1,164 @@
 <p align="center">
-  <img src="frontend/public/centrale.png" width="88" alt="Centrale logo">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-on-dark.svg">
+    <img src="docs/brand/logo.svg" width="300" alt="Centrale">
+  </picture>
 </p>
 
-<h1 align="center">Centrale</h1>
-<p align="center"><strong>A native Windows desktop coding-agent harness.</strong><br>
-Assemble specialist teams, run verified multi-stage DAGs and keep every edit under explicit control.</p>
+<p align="center"><strong>Run your AI coding tools as one team, on your own computer.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/LaithAltawil/Centrale/actions/workflows/ci.yml"><img alt="Build and test" src="https://github.com/LaithAltawil/Centrale/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="#end-user-installation">Install</a> ·
-  <a href="#core-capabilities">Capabilities</a> ·
-  <a href="docs/providers.md">Providers</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="https://github.com/LaithAltawil/Centrale/actions/workflows/ci.yml"><img alt="Build and test" src="https://github.com/LaithAltawil/Centrale/actions/workflows/ci.yml/badge.svg?branch=dev"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-0F2B26"></a>
 </p>
 
-![Centrale command screen with project selection, objective editor and provider status](docs/screenshots/command.png)
+<p align="center">
+  <a href="#how-the-harness-works">How it works</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#providers">Providers</a> ·
+  <a href="#safety-and-its-limits">Safety</a> ·
+  <a href="docs/roadmap.md">Roadmap</a>
+</p>
 
-Centrale **v1.0** ships as a **native Windows desktop application** (Tauri v2 shell + bundled PyInstaller Python sidecar) with a full coding-agent orchestration harness. Start with **38 editable roles**, **20 reusable skills** and **7 preset teams**, coordinate official provider CLIs over isolated Git worktrees, and inspect every trace, diff and token cost locally.
+Centrale is a free desktop app for Windows and Linux. You describe a result, and it runs Claude Code, OpenAI Codex, Google Antigravity and OpenCode as a team: one agent writes the change, your tests check it, and another agent reviews it. Each agent works on its own copy of your Git repository. You decide what gets exported, and always to a new branch.
 
-## Core capabilities
+> **Status:** in development. No installer has been published yet, but you can [run it from source](docs/installation.md#developer-setup).
 
-- **Native Windows desktop shell (Tauri v2 + Python sidecar).** Single-instance window, system tray (Show / Hide / Quit), native file dialogs and desktop notifications backed by an ephemeral loopback FastAPI sidecar secured with a per-launch `CENTRALE_TOKEN`.
-- **Read-only by default, opt-in isolated writes.** Tasks run in read-only / plan mode against detached Git worktrees unless you explicitly enable `allow_write` with a non-empty workspace and opt a DAG node into `workspace-write`.
-- **Allowed-path ownership enforcement.** Write-enabled nodes can restrict edits to declared `allowed_paths`; diffs touching files outside those patterns are rejected before completion, and captured patches are scanned for common secret patterns.
-- **Deterministic verification gates.** Attach allowlisted argument-array `verify_commands` (no shells) to write tasks. Failed or timed-out checks fail the task with bounded stdout/stderr traces and saved checkpoints.
-- **Safe Git branch export.** Export any task patch onto a new branch from the pinned commit with explicit confirmation. Centrale never auto-merges or pushes to your checked-out branch.
-- **Arbitrary multi-stage DAG editor.** Author teams with custom nodes (up to 64), dependencies, per-node duties, modes, allowed paths, verification commands, approval gates and fallback models—validated deterministically for cycles and schema compliance.
-- **Live JSONL streaming & structured traces.** Stream provider events in real time over authenticated WebSockets into persistent SQLite traces, with automatic idle stall detection and error classification.
-- **HITL approval & mid-run steering.** Pause tasks at `require_approval` gates to approve, reject or cancel, and send redacted steering notes to active tasks without restarting the run.
-- **Checkpoint / resume & smart retries.** Persist task outputs, patches and verifier results in SQLite checkpoints, resume failed/paused/cancelled runs from completed checkpoints, and skip retries on non-retryable errors (`auth`, `invalid_model`, `policy`).
-- **Durable SQLite v3 cost & token ledger.** Track historical usage by project, provider, model and role with strict separation between `measured` provider-reported tokens and `estimated` fallback counts.
+![A Centrale run: the steps on the left, the selected step's code changes on the right](docs/screenshots/run.png)
 
-## End-user installation
+## What a run looks like
 
-No installer has been published yet. Releases will provide a Windows x64 installer (`.exe`) and Linux x64 packages (`.deb` and AppImage).
+1. **Describe the result** and pick a Git repository.
+2. **Choose a team.** Use a preset, let Centrale suggest one, or build your own workflow.
+3. **Review the plan.** You see every step, its permissions and the token budget before anything starts.
+4. **Watch it work.** Follow the output live, answer approval requests, and send notes to a step.
+5. **Export the result** to a new branch. Your checked-out branch is never changed.
 
-Centrale itself needs no Python or browser. To do useful work you need Git and at least one provider CLI, signed in. Installing Codex or Deep Code from inside Centrale also needs Node.js and npm. On Windows, data is stored under `%LOCALAPPDATA%\dev.centrale.desktop`.
+## How the harness works
 
-See [installation](docs/installation.md) for installer details and environment overrides.
+A coding tool on its own is one agent in one folder. The harness is everything Centrale puts around it: who does what, in which order, with which permissions, on which copy of the code, at what cost, and what has to be true before the result counts.
 
-### Connect a provider
+```mermaid
+flowchart TB
+    you(["You describe a result and pick a Git repository"])
+    library[/"Library: roles, skills, teams, project rules"/]
+    planner["<b>Planner</b><br/>builds the steps, checks permissions and budget"]
+    approve{"You approve<br/>the exact plan"}
 
-Open **Providers → Install locally** or use an existing system CLI. Sign in through each provider's official interface; account eligibility, subscription limits and network access still apply.
+    subgraph step ["Every step, in parallel where possible"]
+        direction TB
+        gate["<b>Scheduler</b><br/>earlier steps done? approval given? budget left?"]
+        copy["<b>Private copy of the code</b><br/>pinned commit + changes from earlier steps"]
+        adapter["<b>Provider adapter</b><br/>sets read-only or edit permissions"]
+        tools[["Claude Code · Codex · Antigravity · OpenCode"]]
+        diff["<b>Capture changes</b><br/>path rules and secret scan"]
+        verify{"<b>Your checks</b><br/>tests, linters"}
+        gate --> copy --> adapter --> tools --> diff --> verify
+        verify -->|"failed: try again<br/>if retries are left"| gate
+    end
 
-| Provider | Setup | Supported use |
-| --- | --- | --- |
-| OpenAI Codex | Managed download or system CLI | Read-only & opt-in `workspace-write`, streaming, measured usage, review & team advice |
-| Google Antigravity | Managed download or system CLI | Plan-mode & opt-in `workspace-write`, streaming, measured usage, review & team advice |
-| Deep Code | Managed download | Interactive terminal and Plus setup |
-| Claude Code | System detection | Availability check only |
+    store[("<b>Local database</b><br/>saves progress, activity and usage,<br/>so a run can resume")]
+    review(["You review the changes"])
+    branch["New Git branch<br/>never merged or pushed for you"]
 
-Deep Code stays interactive because the verified CLI does not expose an enforced read-only mode for unattended execution.
-
-## Build your team
-
-1. **Set shared rules.** Open Projects → App-wide defaults to define recurring instructions and skills.
-2. **Create a project.** Configure an objective, optional local Git workspace path, rules, skills and roster restrictions.
-3. **Suggest or design a team.** Use local matching (zero tokens) or a model advisor, or edit a multi-stage DAG directly with per-node duties, modes, `allowed_paths`, `verify_commands` and approval gates.
-4. **Preview and confirm.** Run Preview to inspect the pinned commit, resolved skills, modes and token budget, generating a SHA-256 `preview_id` required for submission.
-5. **Supervise and export.** Follow live traces and diffs in Sessions, approve/reject/steer gated tasks, resume from checkpoints if interrupted, and explicitly export approved patches to a new Git branch.
-
-![Suggested team with individual assignments across providers](docs/screenshots/team.png)
-
-<details>
-<summary><strong>Explore the role library, project editor and provider setup</strong></summary>
-
-### Specialist roles
-
-![Role library with department filters and editable specialist profiles](docs/screenshots/roles.png)
-
-### Project configuration
-
-![Project setup drawer showing rules and specialist access](docs/screenshots/project.png)
-
-### Provider management
-
-![Managed provider installations and available actions](docs/screenshots/providers.png)
-</details>
-
-## Developer setup & checks
-
-Developer builds require Python 3.12+, Node.js 22.14+ with npm, Git, Rust stable (for Tauri v2) and PyInstaller (installed into `.venv` by the sidecar script).
-
-```powershell
-# Backend checks (with .venv active)
-cd backend
-python -m pytest -q
-python -m ruff check .
-
-# Frontend checks
-cd ..\frontend
-npm ci
-npx eslint .
-npx vitest run
-npm run typecheck
-npm run build
-
-# Bundle Python sidecar for Tauri (from repo root)
-cd ..
-.\desktop\build-sidecar.ps1
-
-# Run or build the native Tauri v2 desktop app
-cd desktop\src-tauri
-cargo tauri dev     # or: set CENTRALE_DEV_BACKEND=1 to attach to a running backend
-cargo tauri build   # produces an NSIS installer on Windows, .deb and AppImage on Linux
+    you --> planner
+    library --> planner
+    planner --> approve --> gate
+    verify -->|"passed, all steps done"| review -->|"you export"| branch
+    step <-.-> store
 ```
 
-Live provider tests are opt-in and may consume quota. For browser-mode scripts (`start.ps1` / `start.sh`), see [installation](docs/installation.md). Read [architecture](docs/architecture.md), [skills](docs/skills.md), [provider integration](docs/providers.md), [threat model](docs/security/threat-model.md) and [contribution rules](AGENTS.md).
+### The parts
+
+| Part | What it does |
+| --- | --- |
+| **Library** | 38 editable roles, 20 skills (short reusable instructions) and 7 preset teams. A project adds its own rules and limits which roles may be used. |
+| **Planner** | Turns a team into a graph of up to 64 steps and rejects loops, unknown steps and permissions you did not grant. The plan gets a fingerprint. If anything changes, you have to review it again. |
+| **Scheduler** | Starts every step whose earlier steps are finished, so independent work runs in parallel. Up to 4 runs can be active at once. |
+| **Budget** | Reserves tokens before a step starts, then replaces the reservation with what the tool reports. A run that cannot afford its next step pauses instead of overspending on it. |
+| **Private copies** | Each step gets a temporary Git worktree at the commit you previewed, plus the changes from the steps it depends on. That is how a reviewer sees the writer's code. |
+| **Provider adapters** | Translate one step into each tool's official command line, with read-only or edit permissions set explicitly, and turn its output into one common activity feed. |
+| **Checks** | Your own commands, such as `pytest` or `npm test`, run without a shell from a fixed list of allowed programs. A step fails if its check fails, whatever the agent claims. |
+| **Local database** | Stores progress after every step. If a run is interrupted, resume it and finished steps are not paid for again. |
+| **Export** | Rebuilds the change on the original commit and saves it as a new branch. Suspected secrets block the export until you confirm. |
+
+### One step, from start to finish
+
+```mermaid
+stateDiagram-v2
+    state "Needs approval" as Approval
+    [*] --> Waiting
+    Waiting --> Approval: approval required
+    Waiting --> Running: ready
+    Waiting --> Paused: budget too low
+    Waiting --> Blocked: earlier step failed
+    Approval --> Running: you approve
+    Approval --> Rejected: you reject
+    Running --> Finished: checks passed
+    Running --> Retrying: failed, retries left
+    Retrying --> Running
+    Running --> Paused: provider limit
+    Running --> Failed: no retries left
+    Finished --> [*]
+```
+
+A retry can switch to a fallback model you chose. Paused, failed and cancelled runs can be resumed from the last finished step.
+
+## See what you have left
+
+The sidebar shows the limit closest to running out for each tool. **Settings → Usage** shows all of them, with reset times, next to the tokens used through Centrale.
+
+![The usage page with remaining allowance for each provider](docs/screenshots/usage.png)
+
+| Provider | Remaining allowance | Updated |
+| --- | --- | --- |
+| Antigravity | 5-hour and weekly limits for each model group | After each step, and every 5 minutes while the app is open |
+| Claude Code | No balance is available for an API key | |
+| Codex | No balance is available for an API key | |
+| OpenCode | No balance is available for an API key | |
+
+Centrale shows only what a tool officially reports. It never guesses a remaining balance.
+
+## Install
+
+There is no published installer yet. Releases will include a Windows installer (`.exe`) and Linux packages (`.deb` and AppImage), all 64-bit.
+
+You need **Git** and **at least one provider** below. The app brings its own Python. Node.js is needed only if Centrale installs Codex, OpenCode or Deep Code for you. See [installation](docs/installation.md).
+
+## Providers
+
+| Provider | Connect with | Read | Edit | Notes |
+| --- | --- | --- | --- | --- |
+| **Claude Code** | Anthropic API key, or a supported cloud provider | Yes | Yes | Uses your own installation |
+| **OpenAI Codex** | OpenAI API key | Yes | Yes | Centrale can install it |
+| **Google Antigravity** | Google account or API key | Yes | Yes | Centrale can install it |
+| **OpenCode** | Your API key for Anthropic, OpenAI, Google, DeepSeek or OpenRouter | Yes | Yes | Centrale can install it |
+| **Deep Code** | Its own setup | No | No | Opens in a terminal only |
+
+Released versions do not support Claude subscriptions or ChatGPT logins, because the vendors have not confirmed that this use is allowed. The [provider policy](docs/provider-policy.md) explains each decision, and [provider setup](docs/providers.md) covers the details.
+
+## Safety and its limits
+
+- **Read-only by default.** Editing has to be allowed for the run and for the individual step.
+- **Path rules.** Limit a step to certain files. A change outside them fails the step.
+- **Your sign-ins stay with the tools.** Centrale does not read, store or forward their saved logins.
+- **Local only.** The app listens on your computer alone and has no Centrale account or server. Your prompts and code still go to the providers you choose.
+- **Nothing lands by itself.** Centrale never merges, pushes or edits your checked-out branch.
+
+**This is not a sandbox.** Agents and checks run as your user account. A check runs code that an agent may have just written, so use only repositories you trust. The [threat model](docs/security/threat-model.md) has the details, and [SECURITY.md](SECURITY.md) explains how to report a problem.
+
+## Build from source
+
+You need Python 3.12+, Node.js 22.14+ and Git, plus Rust for the desktop shell. Follow the [developer setup](docs/installation.md#developer-setup).
+
+| Folder | Contents |
+| --- | --- |
+| `backend/` | The harness: planner, scheduler, workspaces, providers and API (Python, FastAPI, SQLite) |
+| `frontend/` | The interface (React, TypeScript) |
+| `desktop/` | The desktop shell and installers (Tauri, Rust) |
+| `docs/` | [Architecture](docs/architecture.md), [skills](docs/skills.md), [providers](docs/providers.md), [release plan](docs/release-plan.md) and [roadmap](docs/roadmap.md) |
+
+Work happens on `dev`. `main` holds stable releases. See the [contribution rules](AGENTS.md).
 
 ## Disclaimer
 

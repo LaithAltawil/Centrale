@@ -17,6 +17,7 @@ const sources: Record<string, string> = {
   agy: "https://antigravity.google/docs/cli/getting-started/",
   deepcode: "https://www.deepcodeplus.com/docs/getting-started",
   claude: "https://code.claude.com/docs/en/setup",
+  opencode: "https://opencode.ai/docs/providers",
 };
 export default function ProviderPanel({
   providers,
@@ -103,6 +104,27 @@ export default function ProviderPanel({
                 </ol>
               </details>
             )}
+            {p.id === "opencode" && !p.available && (
+              <details data-testid="opencode-setup">
+                <summary>How to set up OpenCode</summary>
+                <ol className="setup-steps">
+                  <li>
+                    Create an API key with Anthropic, OpenAI, Google, DeepSeek or
+                    OpenRouter.
+                  </li>
+                  <li>
+                    Save it as an environment variable:{" "}
+                    <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>,{" "}
+                    <code>GEMINI_API_KEY</code>, <code>DEEPSEEK_API_KEY</code> or{" "}
+                    <code>OPENROUTER_API_KEY</code>. Then restart Centrale.
+                  </li>
+                </ol>
+                <p>
+                  Logins and settings saved in OpenCode are not used here, and
+                  neither are its free models.
+                </p>
+              </details>
+            )}
             {p.capabilities && (
               <div
                 className="flex gap-1.5 flex-wrap"
@@ -173,8 +195,8 @@ export default function ProviderPanel({
         ))}
       </div>
       <small>
-        Local setup supports Windows and Linux x64. Codex and Deep Code use
-        Node.js and npm. Deep Code runs interactively in its own terminal. No
+        Local setup supports Windows and Linux x64. Codex, Deep Code
+        and OpenCode use Node.js and npm. Deep Code runs interactively in its own terminal. No
         credentials are entered in Centrale. Centrale is not affiliated with these
         providers. You are responsible for your accounts and for following each
         provider’s terms.

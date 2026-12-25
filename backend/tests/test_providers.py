@@ -81,8 +81,14 @@ def test_capabilities_matrix():
         "reasoning_effort",
         "measured_usage",
     }
-    assert set(p.CAPABILITIES.keys()) == {"codex", "agy", "deepcode", "claude"}
-    for provider in ("codex", "agy", "claude"):
+    assert set(p.CAPABILITIES.keys()) == {
+        "codex",
+        "agy",
+        "deepcode",
+        "claude",
+        "opencode",
+    }
+    for provider in ("codex", "agy", "claude", "opencode"):
         assert set(p.CAPABILITIES[provider].keys()) == keys
         assert all(p.CAPABILITIES[provider].values())
     for provider in ("deepcode",):

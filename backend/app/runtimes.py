@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 _PACKAGES = {
     "codex": "@openai/codex@0.180.0",
     "deepcode": "@vegamo/deepcode-cli@0.7.2",
+    # The program itself. "baseline" also runs on processors without AVX2.
+    "opencode": "opencode-{system}-x64-baseline@1.19.6",
 }
 _MANIFEST = (
     "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
@@ -103,6 +105,13 @@ def _entry(name: str, root: Path) -> Path:
         )
     elif name == "deepcode":
         relative = Path("node_modules/@vegamo/deepcode-cli/cli.js")
+    elif name == "opencode":
+        relative = (
+            Path("node_modules")
+            / f"opencode-{system}-x64-baseline"
+            / "bin"
+            / ("opencode.exe" if system == "windows" else "opencode")
+        )
     else:
         relative = Path("agy.exe" if system == "windows" else "agy")
     return _inside(root, relative)
@@ -238,7 +247,7 @@ async def _install_npm(name: str, stage: Path) -> None:
         str(global_config),
         "--cache",
         str(stage / ".npm-cache"),
-        _PACKAGES[name],
+        _PACKAGES[name].format(system=_platform()),
     ]
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     proc = await asyncio.create_subprocess_exec(

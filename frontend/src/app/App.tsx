@@ -137,6 +137,7 @@ export default function App() {
       <Navigation
         page={page}
         navigate={navigate}
+        providers={state?.providers ?? []}
         status={offline ? "Disconnected" : state ? "Connected" : "Connecting…"}
         offline={!!offline}
         theme={theme}

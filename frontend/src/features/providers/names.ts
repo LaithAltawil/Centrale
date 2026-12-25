@@ -5,5 +5,6 @@ export const providerName = (id: string) =>
       agy: "Antigravity",
       deepcode: "Deep Code",
       claude: "Claude Code",
+      opencode: "OpenCode",
     }) as Record<string, string>
   )[id] ?? id;

@@ -122,6 +122,17 @@ export type Entry = {
   name: string;
   [key: string]: string | number | boolean | string[];
 };
+export type QuotaWindow = {
+  group: string;
+  period: "5h" | "weekly";
+  remaining: number;
+  resets_at: string | null;
+};
+export type Quota = {
+  windows: QuotaWindow[];
+  source: "query" | "last_run";
+  checked: string;
+};
 export type Provider = {
   id: string;
   installed: boolean;
@@ -131,6 +142,7 @@ export type Provider = {
   auth_type?: "api_key" | "cloud" | "subscription" | "none" | "unknown";
   policy_blocked?: boolean;
   can_login?: boolean;
+  quota?: Quota | null;
   details: string;
   models: string[];
   capabilities?: ProviderCapabilities;

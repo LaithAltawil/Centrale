@@ -10,6 +10,7 @@ import {
 } from "recharts";
 import { api } from "../../api/client";
 import type { Entry, Provider, UsageSummary } from "../../api/types";
+import { QuotaPanel } from "../quota/QuotaPanel";
 import { providerName } from "../providers/names";
 import { EmptyState, ErrorState } from "../../ui/States";
 
@@ -57,6 +58,8 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
 
   return (
     <div className="stack" data-testid="usage-view">
+      <QuotaPanel providers={providers} />
+      <h2>Used through Centrale</h2>
       <div className="toolbar justify-start">
         <select
           aria-label="Filter by project"

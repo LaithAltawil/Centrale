@@ -54,7 +54,7 @@ class Role(Record):
 
 
 class Model(Record):
-    provider: Literal["codex", "agy", "deepcode", "claude"]
+    provider: Literal["codex", "agy", "deepcode", "claude", "opencode"]
     model: str = ""
 
     @field_validator("model")
@@ -510,7 +510,7 @@ def seeds():
         "luna",
         dict(name="GPT-6 Luna", provider="codex", model="gpt-6-luna"),
     )
-    for p in ("codex", "agy", "deepcode", "claude"):
+    for p in ("codex", "agy", "deepcode", "claude", "opencode"):
         yield "models", p, dict(name=p.title() + " default", provider=p)
     yield (
         "skills",

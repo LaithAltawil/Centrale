@@ -20,7 +20,7 @@ def install_providers(monkeypatch, *, extra_execute=None):
     async def diagnostics():
         return [
             {"id": p, "available": True, "models": ["gpt-6-luna"]}
-            for p in ("codex", "agy", "deepcode", "claude")
+            for p in ("codex", "agy", "deepcode", "claude", "opencode")
         ]
 
     async def execute(

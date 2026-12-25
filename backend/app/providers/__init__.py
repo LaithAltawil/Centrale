@@ -17,7 +17,6 @@ from .codex import cached_models as _cached_models
 from .common import (
     _IDLE_TIMEOUT,
     _LIMIT,
-    _MODEL,
     ProviderError,
     classify_error,
     idle_timeout_for,
@@ -35,9 +34,10 @@ from .common import (
     safe_env as _safe_env,
 )
 from .deepcode import DeepCode
+from .opencode import OpenCode
 
 ADAPTERS: dict[str, Adapter] = {
-    a.name: a for a in (Codex(), Antigravity(), DeepCode(), Claude())
+    a.name: a for a in (Codex(), Antigravity(), DeepCode(), Claude(), OpenCode())
 }
 CAPABILITIES: dict[str, dict[str, bool]] = {
     name: adapter.capabilities for name, adapter in ADAPTERS.items()
@@ -73,6 +73,9 @@ def _copy_probe_row(row: dict) -> dict:
     return {**row, "models": list(row.get("models", []))}
 
 
+_quotas: dict[str, dict] = {}
+
+
 async def _probe(name, *, use_cache: bool = True):
     adapter = _adapter(name)
     if adapter.cache_probe and use_cache:
@@ -98,9 +101,8 @@ async def _probe(name, *, use_cache: bool = True):
     if not binary or adapter.blocked:
         return row
     try:
-        # Claude needs three short calls; the others need one.
         status = await asyncio.wait_for(
-            adapter.auth_status(binary, _run), 30 if name == "claude" else 12
+            adapter.auth_status(binary, _run), adapter.probe_timeout
         )
     except (OSError, TimeoutError, RuntimeError):
         row.update(details="CLI status check failed or timed out.")
@@ -119,6 +121,23 @@ async def _probe(name, *, use_cache: bool = True):
         if adapter.cache_probe:
             _probe_cache[name] = (time.monotonic(), _copy_probe_row(row))
     return row
+
+
+def last_quota(name: str) -> dict | None:
+    return _quotas.get(name)
+
+
+async def read_quota(name: str) -> dict | None:
+    """Latest known allowance. Never raises and never spends tokens."""
+    adapter = _adapter(name)
+    binary = _binary(name)
+    if binary and not adapter.blocked:
+        try:
+            if fresh := await asyncio.wait_for(adapter.quota(binary, _run), 20):
+                _quotas[name] = fresh
+        except (OSError, TimeoutError, RuntimeError, ValueError):
+            pass  # Keep the last report; its "checked" time shows its age.
+    return _quotas.get(name)
 
 
 async def diagnostics() -> list[dict]:
@@ -146,7 +165,7 @@ async def execute(
         raise ValueError(adapter.blocked)
     if mode not in _VALID_MODES:
         raise ValueError("Unsupported execution mode")
-    if model and not _MODEL.fullmatch(model):
+    if model and not adapter.model_pattern.fullmatch(model):
         raise ValueError("Invalid model identifier")
     if reasoning not in ("", "none", "low", "medium", "high", "xhigh", "max"):
         raise ValueError("Unsupported reasoning effort")
@@ -154,7 +173,7 @@ async def execute(
     if not binary:
         raise ProviderError("CLI executable unavailable", error_kind="crash")
     status: dict = {}
-    if provider in ("codex", "claude"):
+    if adapter.probe_before_run:
         # Sign-in and policy are checked again right before spending anything.
         status = await _probe(provider, use_cache=False)
         if not status["available"]:
@@ -179,25 +198,28 @@ async def execute(
         if not isinstance(raw_event, dict):
             return
         adapter.check_event(raw_event, command)  # Raising kills the process tree.
+        if seen := adapter.quota_from_event(raw_event):
+            _quotas[provider] = seen
         if emit is not None:
             for structured in adapter.parse_event(raw_event):
                 await emit(structured)
 
     listen = emit is not None or adapter.check_always
     try:
-        code, stdout, stderr = await _run(
-            command.argv,
-            command.data,
-            cwd,
-            timeout=timeout,
-            idle_timeout=(
-                idle_timeout_for(timeout or task_timeout.get())
-                if idle_timeout is None
-                else idle_timeout
-            ),
-            on_line=handle_line if listen else None,
-            env=adapter.env(),
-        )
+        with adapter.session() as env:
+            code, stdout, stderr = await _run(
+                command.argv,
+                command.data,
+                cwd,
+                timeout=timeout,
+                idle_timeout=(
+                    idle_timeout_for(timeout or task_timeout.get())
+                    if idle_timeout is None
+                    else idle_timeout
+                ),
+                on_line=handle_line if listen else None,
+                env=env | command.env,
+            )
     except ProviderError:
         raise
     except OSError:

@@ -2,6 +2,7 @@
 
 import json
 
+from . import quota
 from .base import Adapter, Command, Status
 from .common import _MODEL, _redact_data, as_argv, failed, redact, usage_fields
 
@@ -43,6 +44,28 @@ class Antigravity(Adapter):
             details="Uses your Antigravity sign-in.",
             output=out,
         )
+
+    async def quota(self, binary, run):
+        code, out, _ = await run(
+            [*as_argv(binary), "usage", "--json"], idle_timeout=None
+        )
+        try:
+            data = json.loads(out)
+            groups = data["command"]["data"]["groups"]
+            rows = [
+                quota.window(
+                    str(group["name"]),
+                    bucket["window"],
+                    bucket.get("remaining_fraction"),
+                    bucket.get("reset_time"),
+                )
+                for group in groups
+                for bucket in group["buckets"]
+                if bucket.get("window") in ("5h", "weekly")
+            ]
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            return None
+        return None if code else quota.report(rows, "query")
 
     def models(self, output):
         return [

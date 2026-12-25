@@ -28,17 +28,18 @@ Developers running Centrale from source have a switch for testing on their own a
 | Antigravity | Google account or API key | On | [Terms](https://antigravity.google/terms): "using the Antigravity CLI in headless mode" and calling it "as a tool or subagent from another harness" is permitted |
 | Gemini CLI | Gemini or Vertex API key | On when added | [FAQ](https://geminicli.com/docs/resources/faq): "the supported and secure method" |
 | Gemini CLI | Google login | Off | Same FAQ: piggybacking on its OAuth is "a direct violation" |
+| OpenCode | The user's own Anthropic, OpenAI, Google, DeepSeek or OpenRouter API key | On | MIT CLI, and [`opencode run`](https://opencode.ai/docs/cli/) is "designed for scripts, CI jobs, and other workflows" |
+| OpenCode | ChatGPT, Copilot or other account logins, and the free hosted models | Off | The account vendors' terms apply as above. Some free models log prompts |
 | Deep Code | DeepSeek API key | On once a read-only mode is verified | MIT CLI; DeepSeek's platform terms allow integration into applications |
 | Deep Code | Plus plan | Off, ask the vendor | Terms are silent on automation |
 
-Do not bundle Claude Code or Antigravity. Link to the vendor's installer. Codex and Gemini CLI (Apache 2.0) and Deep Code (MIT) may be redistributed with their notices.
+Do not bundle Claude Code or Antigravity. Link to the vendor's installer. Codex and Gemini CLI (Apache 2.0) and OpenCode and Deep Code (MIT) may be redistributed with their notices.
 
 ## Candidates
 
 | CLI | Verdict |
 | --- | --- |
 | GitHub Copilot | First to add. GitHub [documents](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) custom frontends and multi-agent use |
-| OpenCode | Second, with the user's own API key only. MIT |
 | Qwen Code | Possible with a pay-as-you-go key once its API terms are read. Coding Plan keys are prohibited for automation |
 | Aider | Allowed with the user's own key, but has no JSON output |
 | Cursor, Grok Build, Kimi Code, Amp | Not now. Terms are unclear |
