@@ -183,12 +183,6 @@
   text-align: center;
   color: var(--project-muted);
 }
-.project-notice {
-  background: #e3f5ec;
-  color: #186345;
-  padding: 10px 14px;
-  border-radius: 9px;
-}
 .project-drawer {
   width: min(100%, 570px);
   gap: 19px;

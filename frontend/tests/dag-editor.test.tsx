@@ -8,8 +8,8 @@ import DagEditor, {
   parseCommands,
   splitCommandLine,
   validateDagNodes,
-} from "../DagEditor";
-import type { DagNode, Entry } from "../registry";
+} from "../src/features/dag/DagEditor";
+import type { DagNode, Entry } from "../src/api/types";
 
 vi.mock("@xyflow/react", () => ({
   ReactFlow: ({

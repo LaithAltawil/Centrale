@@ -7,18 +7,11 @@ import {
   Terminal,
   CheckCircle2,
 } from "lucide-react";
-import type { Provider } from "./registry";
-import { confirmDialog } from "./desktop";
+import { confirmDialog } from "../../api/desktop";
+import type { Provider } from "../../api/types";
+import StatusBadge from "../../ui/StatusBadge";
+import { providerName } from "./names";
 
-export const providerName = (id: string) =>
-  (
-    ({
-      codex: "Codex",
-      agy: "Antigravity",
-      deepcode: "Deep Code",
-      claude: "Claude Code",
-    }) as Record<string, string>
-  )[id] ?? id;
 const sources: Record<string, string> = {
   codex: "https://developers.openai.com/codex/cli/",
   agy: "https://antigravity.google/docs/cli/getting-started/",
@@ -80,18 +73,21 @@ export default function ProviderPanel({
               </div>
             </div>
             <div className="flex gap-2 flex-wrap items-center">
-              <span className={"pill " + (p.available ? "available" : "")}>
+              <StatusBadge status={p.available ? "available" : "setup"}>
                 {p.available
                   ? "Ready"
                   : p.id === "deepcode" || p.id === "claude"
                     ? "Manual only"
                     : "Setup required"}
-              </span>
+              </StatusBadge>
               {p.available && <small>{p.auth}</small>}
             </div>
             <p>{p.details}</p>
             {p.capabilities && (
-              <div className="flex gap-1.5 flex-wrap" data-testid={`provider-caps-${p.id}`}>
+              <div
+                className="flex gap-1.5 flex-wrap"
+                data-testid={`provider-caps-${p.id}`}
+              >
                 {p.capabilities.read_only && (
                   <span className="pill">Read-only</span>
                 )}

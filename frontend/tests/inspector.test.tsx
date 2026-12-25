@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import Inspector from "../Inspector";
-import type { Log, Run, Task, TraceEvent } from "../registry";
+import Inspector from "../src/features/inspector/Inspector";
+import type { Log, Run, Task, TraceEvent } from "../src/api/types";
 
 const apiMock = vi.fn<
   (path: string, method?: string, body?: unknown) => Promise<unknown>
@@ -11,9 +11,9 @@ const confirmDialogMock = vi.fn<
   (message: string, title?: string) => Promise<boolean>
 >();
 
-vi.mock("../registry", async () => {
-  const actual = await vi.importActual<typeof import("../registry")>(
-    "../registry",
+vi.mock("../src/api/client", async () => {
+  const actual = await vi.importActual<typeof import("../src/api/client")>(
+    "../src/api/client",
   );
   return {
     ...actual,
@@ -22,9 +22,9 @@ vi.mock("../registry", async () => {
   };
 });
 
-vi.mock("../desktop", async () => {
-  const actual = await vi.importActual<typeof import("../desktop")>(
-    "../desktop",
+vi.mock("../src/api/desktop", async () => {
+  const actual = await vi.importActual<typeof import("../src/api/desktop")>(
+    "../src/api/desktop",
   );
   return {
     ...actual,

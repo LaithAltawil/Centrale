@@ -871,3 +871,30 @@ summary {
   color: var(--muted);
   font-weight: 600;
 }
+
+/* Shared UI primitives */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.status-badge svg {
+  width: 12px;
+  height: 12px;
+}
+.project-notice {
+  background: #e3f5ec;
+  color: #186345;
+  padding: 10px 14px;
+  border-radius: 9px;
+}
+aside nav > div {
+  flex-shrink: 0;
+}
+@media (max-width: 800px) {
+  aside nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+}

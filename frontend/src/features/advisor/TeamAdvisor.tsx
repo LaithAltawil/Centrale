@@ -1,14 +1,11 @@
 import { useState } from "react";
 import { UsersRound, ArrowRight } from "lucide-react";
-import { api, type Registry } from "./registry";
-import { confirmDialog } from "./desktop";
-import { providerName } from "./ProviderPanel";
+import { api } from "../../api/client";
+import { confirmDialog } from "../../api/desktop";
+import type { Registry, TeamPick } from "../../api/types";
+import { ErrorState } from "../../ui/States";
+import { providerName } from "../providers/names";
 
-type Pick = {
-  members: string[];
-  reviewer: string;
-  reasons: Record<string, string>;
-};
 export default function TeamAdvisor({
   state,
   project,
@@ -23,7 +20,7 @@ export default function TeamAdvisor({
   const [advisor, setAdvisor] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [pick, setPick] = useState<Pick>(),
+    [pick, setPick] = useState<TeamPick & { objective: string }>(),
     [assignments, setAssignments] = useState<Record<string, string>>({}),
     [name, setName] = useState("Suggested team");
   const providers = state.providers
@@ -33,6 +30,7 @@ export default function TeamAdvisor({
     .filter((m) => m.enabled && providers.some((p) => p.id === m.provider))
     .sort((a, b) => a.name.localeCompare(b.name));
   const member = (id: string) => state.agents.find((a) => a.id === id);
+  const stale = !!pick && pick.objective !== objective;
   async function suggest() {
     if (
       advisor &&
@@ -46,7 +44,7 @@ export default function TeamAdvisor({
     setError("");
     setPick(undefined);
     try {
-      const result = await api<Pick>("suggest", "POST", {
+      const result = await api<TeamPick>("suggest", "POST", {
         project,
         objective,
         advisor,
@@ -71,7 +69,7 @@ export default function TeamAdvisor({
               : rotation?.id) ?? String(member(id)?.model ?? "");
         });
       setAssignments(chosen);
-      setPick(result);
+      setPick({ ...result, objective });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -156,9 +154,15 @@ export default function TeamAdvisor({
           </button>
         </div>
         {!objective.trim() && <small>Enter an objective above to begin.</small>}
-        {error && <p role="alert">{error}</p>}
+        <ErrorState message={error} />
         {pick && (
           <>
+            {stale && (
+              <p role="status" data-testid="advisor-stale">
+                The objective changed since this recommendation. Build it again
+                before saving.
+              </p>
+            )}
             <p>
               Model assignments rotate through available providers. Review each
               assignment before saving.
@@ -200,7 +204,7 @@ export default function TeamAdvisor({
               <button
                 type="button"
                 className="primary"
-                disabled={!name.trim() || busy}
+                disabled={!name.trim() || busy || stale}
                 onClick={save}
               >
                 Save and select team

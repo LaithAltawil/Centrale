@@ -7,7 +7,7 @@ import {
   initDesktop,
   isTauri,
   resetDesktopConfigForTest,
-} from "../desktop";
+} from "../src/api/desktop";
 
 const invokeMock = vi.fn<
   (cmd: string, args?: Record<string, unknown>) => Promise<unknown>

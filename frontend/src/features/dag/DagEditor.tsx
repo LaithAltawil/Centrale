@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { ReactFlow, Background, Controls, Position } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Plus, Trash2, AlertTriangle, ShieldAlert } from "lucide-react";
-import type { DagNode, Entry } from "./registry";
+import type { DagNode, Entry } from "../../api/types";
+import { useRawText } from "../../ui/useRawText";
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -53,7 +54,9 @@ export function formatCommands(cmds: string[][]): string {
     .map((argv) =>
       argv
         .map((arg) =>
-          /[\s'"]/.test(arg) ? `"${arg.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : arg,
+          /[\s'"]/.test(arg)
+            ? `"${arg.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+            : arg,
         )
         .join(" "),
     )
@@ -67,6 +70,42 @@ export function parseCommands(raw: string): string[][] {
     .filter(Boolean)
     .map(splitCommandLine)
     .filter((argv) => argv.length > 0);
+}
+
+const parsePaths = (raw: string) =>
+  raw
+    .split(/[\r\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+const formatPaths = (paths: string[]) => paths.join("\n");
+
+function ListTextarea<T>({
+  label,
+  placeholder,
+  value,
+  format,
+  parse,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: T;
+  format: (value: T) => string;
+  parse: (raw: string) => T;
+  onChange: (value: T) => void;
+}) {
+  const [raw, edit] = useRawText(value, format, parse, onChange);
+  return (
+    <label>
+      {label}
+      <textarea
+        rows={2}
+        value={raw}
+        placeholder={placeholder}
+        onChange={(e) => edit(e.target.value)}
+      />
+    </label>
+  );
 }
 
 export function detectCycle(nodes: DagNode[]): string | null {
@@ -125,7 +164,9 @@ export function validateDagNodes(
       seen.add(node.id.trim());
     }
     if (!node.agent) {
-      warnings.push(`Stage "${node.id || `#${i + 1}`}" needs an assigned agent.`);
+      warnings.push(
+        `Stage "${node.id || `#${i + 1}`}" needs an assigned agent.`,
+      );
     }
     if (node.deps.includes(node.id)) {
       warnings.push(`Stage "${node.id}" cannot depend on itself.`);
@@ -258,7 +299,8 @@ export default function DagEditor({
     const rfNodes = nodes.map((n, idx) => {
       const col = depth(n);
       counts[col] = (counts[col] || 0) + 1;
-      const agentName = agents.find((a) => a.id === n.agent)?.name ?? (n.agent || "unassigned");
+      const agentName =
+        agents.find((a) => a.id === n.agent)?.name ?? (n.agent || "unassigned");
       return {
         id: n.id || `stage-idx-${idx}`,
         position: { x: col * 230, y: (counts[col] - 1) * 105 },
@@ -299,11 +341,7 @@ export default function DagEditor({
             {nodes.length} {nodes.length === 1 ? "stage" : "stages"}
           </small>
         </div>
-        <button
-          type="button"
-          onClick={addStage}
-          data-testid="dag-add-stage"
-        >
+        <button type="button" onClick={addStage} data-testid="dag-add-stage">
           <Plus /> Add stage
         </button>
       </div>
@@ -354,9 +392,15 @@ export default function DagEditor({
         {nodes.map((stage, index) => {
           const otherStages = nodes.filter((_, i) => i !== index && _.id);
           return (
-            <fieldset className="dag-stage-card" key={index} data-testid={`dag-stage-${index}`}>
+            <fieldset
+              className="dag-stage-card"
+              key={index}
+              data-testid={`dag-stage-${index}`}
+            >
               <legend className="flex items-center justify-between w-full gap-2">
-                <span>Stage {index + 1}: {stage.id || "(unnamed)"}</span>
+                <span>
+                  Stage {index + 1}: {stage.id || "(unnamed)"}
+                </span>
                 <button
                   type="button"
                   aria-label={`Remove stage ${stage.id || index + 1}`}
@@ -458,7 +502,9 @@ export default function DagEditor({
                         <label
                           key={other.id}
                           className="inline-flex items-center gap-1.5"
-                          title={wouldCycle ? "Would create a dependency cycle" : ""}
+                          title={
+                            wouldCycle ? "Would create a dependency cycle" : ""
+                          }
                         >
                           <input
                             type="checkbox"
@@ -475,35 +521,26 @@ export default function DagEditor({
               )}
               {stage.mode === "workspace-write" && (
                 <div className="dag-grid">
-                  <label>
-                    Allowed paths (comma or newline separated)
-                    <textarea
-                      rows={2}
-                      value={stage.allowed_paths.join("\n")}
-                      placeholder="src/&#10;tests/"
-                      onChange={(e) =>
-                        updateStage(index, {
-                          allowed_paths: e.target.value
-                            .split(/[\r\n,]+/)
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Verify commands (one per line)
-                    <textarea
-                      rows={2}
-                      value={formatCommands(stage.verify_commands)}
-                      placeholder="pytest -q&#10;npm run typecheck"
-                      onChange={(e) =>
-                        updateStage(index, {
-                          verify_commands: parseCommands(e.target.value),
-                        })
-                      }
-                    />
-                  </label>
+                  <ListTextarea
+                    label="Allowed paths (comma or newline separated)"
+                    placeholder={"src/\ntests/"}
+                    value={stage.allowed_paths}
+                    format={formatPaths}
+                    parse={parsePaths}
+                    onChange={(allowed_paths) =>
+                      updateStage(index, { allowed_paths })
+                    }
+                  />
+                  <ListTextarea
+                    label="Verify commands (one per line)"
+                    placeholder={"pytest -q\nnpm run typecheck"}
+                    value={stage.verify_commands}
+                    format={formatCommands}
+                    parse={parseCommands}
+                    onChange={(verify_commands) =>
+                      updateStage(index, { verify_commands })
+                    }
+                  />
                 </div>
               )}
               <label className="inline-flex items-center gap-2">
@@ -514,7 +551,9 @@ export default function DagEditor({
                     updateStage(index, { require_approval: e.target.checked })
                   }
                 />
-                <span>Require human approval before continuing (HITL gate)</span>
+                <span>
+                  Require human approval before continuing (HITL gate)
+                </span>
               </label>
             </fieldset>
           );

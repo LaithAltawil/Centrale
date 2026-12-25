@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Usage from "../Usage";
-import { resetDesktopConfigForTest } from "../desktop";
-import type { UsageSummary } from "../registry";
+import Usage from "../src/features/usage/Usage";
+import { resetDesktopConfigForTest } from "../src/api/desktop";
+import type { UsageSummary } from "../src/api/types";
 
 vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: ReactNode }) => (

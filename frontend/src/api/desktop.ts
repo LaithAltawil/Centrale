@@ -28,10 +28,16 @@ export function resetDesktopConfigForTest(): void {
   initPromise = null;
 }
 
-function normalizeConfig(raw: Partial<BackendConfig> | null | undefined): BackendConfig {
+function normalizeConfig(
+  raw: Partial<BackendConfig> | null | undefined,
+): BackendConfig {
   const fallback = browserFallback();
-  const baseUrl = typeof raw?.baseUrl === "string" ? raw.baseUrl.replace(/\/+$/, "") : fallback.baseUrl;
-  const wsUrl = typeof raw?.wsUrl === "string" && raw.wsUrl ? raw.wsUrl : fallback.wsUrl;
+  const baseUrl =
+    typeof raw?.baseUrl === "string"
+      ? raw.baseUrl.replace(/\/+$/, "")
+      : fallback.baseUrl;
+  const wsUrl =
+    typeof raw?.wsUrl === "string" && raw.wsUrl ? raw.wsUrl : fallback.wsUrl;
   const token = typeof raw?.token === "string" ? raw.token : "";
   return { baseUrl, wsUrl, token };
 }
@@ -80,7 +86,9 @@ export function authHeaders(): Record<string, string> {
   return token ? { "X-Centrale-Token": token } : {};
 }
 
-export async function pickFolder(title = "Select workspace folder"): Promise<string | null> {
+export async function pickFolder(
+  title = "Select workspace folder",
+): Promise<string | null> {
   if (!isTauri()) return null;
   try {
     const { open } = await import("@tauri-apps/plugin-dialog");
@@ -101,7 +109,8 @@ export async function confirmDialog(
 ): Promise<boolean> {
   if (isTauri()) {
     try {
-      const { confirm: tauriConfirm } = await import("@tauri-apps/plugin-dialog");
+      const { confirm: tauriConfirm } =
+        await import("@tauri-apps/plugin-dialog");
       return Boolean(await tauriConfirm(message, { title, kind: "warning" }));
     } catch {
       // Fall through to browser confirm
@@ -139,11 +148,8 @@ export async function saveTextFile(
 export async function notify(title: string, body: string): Promise<void> {
   if (isTauri()) {
     try {
-      const {
-        isPermissionGranted,
-        requestPermission,
-        sendNotification,
-      } = await import("@tauri-apps/plugin-notification");
+      const { isPermissionGranted, requestPermission, sendNotification } =
+        await import("@tauri-apps/plugin-notification");
       let granted = await isPermissionGranted();
       if (!granted) {
         const permission = await requestPermission();

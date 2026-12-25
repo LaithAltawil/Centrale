@@ -8,8 +8,10 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import { api, type Entry, type Provider, type UsageSummary } from "./registry";
-import { providerName } from "./ProviderPanel";
+import { api } from "../../api/client";
+import type { Entry, Provider, UsageSummary } from "../../api/types";
+import { providerName } from "../providers/names";
+import { EmptyState, ErrorState } from "../../ui/States";
 
 export type UsageProps = {
   projects?: Entry[];
@@ -92,13 +94,16 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
         </select>
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      <ErrorState message={error} />
       {loading && !data && <p>Loading usage ledger…</p>}
 
       {data && (
         <>
           <div className="usage-kpis">
-            <article className="usage-kpi measured" data-testid="usage-measured">
+            <article
+              className="usage-kpi measured"
+              data-testid="usage-measured"
+            >
               <small>Measured tokens (reported by CLI)</small>
               <strong>{data.measured.total_tokens.toLocaleString()}</strong>
               <p>
@@ -107,8 +112,13 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
                 {data.measured.output_tokens.toLocaleString()} out
               </p>
             </article>
-            <article className="usage-kpi estimated" data-testid="usage-estimated">
-              <small>Estimated tokens (separate, never summed with measured)</small>
+            <article
+              className="usage-kpi estimated"
+              data-testid="usage-estimated"
+            >
+              <small>
+                Estimated tokens (separate, never summed with measured)
+              </small>
               <strong>{data.estimated.total_tokens.toLocaleString()}</strong>
               <p>
                 {data.estimated.entries} entries ·{" "}
@@ -125,7 +135,7 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
               {new Date(data.since).toLocaleDateString()})
             </p>
             {data.by_provider.length === 0 ? (
-              <p>No ledger entries for this filter.</p>
+              <EmptyState>No ledger entries for this filter.</EmptyState>
             ) : (
               <>
                 <ResponsiveContainer width="100%" height={260}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   FolderKanban,
   FolderOpen,
@@ -15,8 +15,11 @@ import {
   Layers3,
   Trash2,
 } from "lucide-react";
-import { api, type Entry, type Registry } from "./registry";
-import { confirmDialog, isTauri, pickFolder } from "./desktop";
+import { api } from "../../api/client";
+import { confirmDialog, isTauri, pickFolder } from "../../api/desktop";
+import type { Entry, Registry } from "../../api/types";
+import Dialog from "../../ui/Dialog";
+import { EmptyState, ErrorState } from "../../ui/States";
 import "./projects.css";
 
 type ProjectState = Registry & { projects: Entry[]; policies: Entry[] };
@@ -177,7 +180,8 @@ export default function Projects({
 }) {
   const [query, setQuery] = useState(""),
     [draft, setDraft] = useState<Project | null>(null),
-    [editing, setEditing] = useState(false);
+    [editing, setEditing] = useState(false),
+    [opened, setOpened] = useState("");
   const [defaultsOpen, setDefaultsOpen] = useState(false),
     [policyText, setPolicyText] = useState(""),
     [policySkills, setPolicySkills] = useState<string[]>([]);
@@ -196,19 +200,10 @@ export default function Projects({
       ),
     [projects, query],
   );
-  useEffect(() => {
-    if (!draft) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) {
-        setDraft(null);
-        setError("");
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [draft, busy]);
   function openProject(item?: Entry) {
-    setDraft(item ? fromEntry(item) : blank());
+    const next = item ? fromEntry(item) : blank();
+    setDraft(next);
+    setOpened(JSON.stringify(next));
     setEditing(!!item);
     setError("");
     setNotice("");
@@ -351,7 +346,7 @@ export default function Projects({
           </div>
         )}
       </div>
-      {error && !draft && <p role="alert">{error}</p>}
+      {!draft && <ErrorState message={error} />}
       {notice && (
         <p className="project-notice" role="status">
           {notice}
@@ -431,145 +426,141 @@ export default function Projects({
         ))}
       </div>
       {!visible.length && (
-        <div className="project-empty">
+        <EmptyState className="project-empty">
           {query
             ? "No projects match your search."
             : "No projects yet. Create a project to configure your workspace."}
-        </div>
+        </EmptyState>
       )}
       {draft && (
-        <div className="shade">
-          <form
-            className="drawer project-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label={editing ? "Edit project" : "New project"}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveProject(false);
-            }}
-          >
-            <div className="project-drawer-header">
-              <div>
-                <div className="projects-eyebrow">Project configuration</div>
-                <h2>{editing ? "Edit project" : "New project"}</h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close editor"
-                disabled={busy}
-                onClick={() => {
-                  setDraft(null);
-                  setError("");
-                }}
-              >
-                <X />
-              </button>
-            </div>
-            <label>
-              Project name
-              <input
-                autoFocus
-                required
-                value={draft.name}
-                onChange={(e) => update("name", e.target.value)}
-                placeholder="e.g. Customer portal"
-              />
-            </label>
-            <label>
-              Workspace path
-              <div className="flex items-center gap-2 mt-1.5">
-                <input
-                  className="flex-1"
-                  style={{ marginTop: 0 }}
-                  value={draft.workspace}
-                  onChange={(e) => update("workspace", e.target.value)}
-                  placeholder="C:/Projects/workspace"
-                />
-                {isTauri() && (
-                  <button
-                    type="button"
-                    onClick={() => void browseWorkspace()}
-                    data-testid="project-browse-folder"
-                  >
-                    <FolderOpen /> Browse
-                  </button>
-                )}
-              </div>
-            </label>
-            <label>
-              Project objective
-              <textarea
-                rows={3}
-                value={draft.objective}
-                onChange={(e) => update("objective", e.target.value)}
-                placeholder="Describe the outcome for this project"
-              />
-            </label>
-            <label>
-              Project rules
-              <textarea
-                rows={5}
-                value={draft.instructions}
-                onChange={(e) => update("instructions", e.target.value)}
-                placeholder="Add project-specific instructions and constraints"
-              />
-            </label>
-            <div className="project-section-heading">Specialist access</div>
-            <Picker
-              label="Roles"
-              hint="Leave empty to allow all roles."
-              entries={state.roles}
-              value={draft.roles}
-              onChange={(v) => update("roles", v)}
-            />
-            <Picker
-              label="Agents"
-              hint="Leave empty to allow all agents."
-              entries={state.agents}
-              value={draft.agents}
-              onChange={(v) => update("agents", v)}
-            />
-            <Picker
-              label="Skills"
-              hint="Additional skills for this project."
-              entries={state.skills}
-              value={draft.skills}
-              onChange={(v) => update("skills", v)}
-            />
-            {error && <p role="alert">{error}</p>}
-            <div className="project-button-row">
-              {editing && (
+        <Dialog
+          label={editing ? "Edit project" : "New project"}
+          className="drawer project-drawer"
+          busy={busy}
+          dirty={JSON.stringify(draft) !== opened}
+          onClose={() => {
+            setDraft(null);
+            setError("");
+          }}
+          onSubmit={() => void saveProject(false)}
+        >
+          {(close) => (
+            <>
+              <div className="project-drawer-header">
+                <div>
+                  <div className="projects-eyebrow">Project configuration</div>
+                  <h2>{editing ? "Edit project" : "New project"}</h2>
+                </div>
                 <button
                   type="button"
+                  aria-label="Close editor"
                   disabled={busy}
-                  className="mr-auto"
-                  data-testid="project-delete-btn"
-                  onClick={() => void deleteProject(draft.id, draft.name)}
+                  onClick={close}
                 >
-                  <Trash2 /> Delete
+                  <X />
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDraft(null)}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="primary" disabled={busy}>
-                <Save /> Save
-              </button>
-              <button
-                type="button"
-                disabled={busy || !draft.name.trim()}
-                onClick={() => void saveProject(true)}
-              >
-                <Play /> Save and start
-              </button>
-            </div>
-          </form>
-        </div>
+              </div>
+              <label>
+                Project name
+                <input
+                  autoFocus
+                  required
+                  value={draft.name}
+                  onChange={(e) => update("name", e.target.value)}
+                  placeholder="e.g. Customer portal"
+                />
+              </label>
+              <label>
+                Workspace path
+                <div className="flex items-center gap-2 mt-1.5">
+                  <input
+                    className="flex-1"
+                    style={{ marginTop: 0 }}
+                    value={draft.workspace}
+                    onChange={(e) => update("workspace", e.target.value)}
+                    placeholder="C:/Projects/workspace"
+                  />
+                  {isTauri() && (
+                    <button
+                      type="button"
+                      onClick={() => void browseWorkspace()}
+                      data-testid="project-browse-folder"
+                    >
+                      <FolderOpen /> Browse
+                    </button>
+                  )}
+                </div>
+              </label>
+              <label>
+                Project objective
+                <textarea
+                  rows={3}
+                  value={draft.objective}
+                  onChange={(e) => update("objective", e.target.value)}
+                  placeholder="Describe the outcome for this project"
+                />
+              </label>
+              <label>
+                Project rules
+                <textarea
+                  rows={5}
+                  value={draft.instructions}
+                  onChange={(e) => update("instructions", e.target.value)}
+                  placeholder="Add project-specific instructions and constraints"
+                />
+              </label>
+              <div className="project-section-heading">Specialist access</div>
+              <Picker
+                label="Roles"
+                hint="Leave empty to allow all roles."
+                entries={state.roles}
+                value={draft.roles}
+                onChange={(v) => update("roles", v)}
+              />
+              <Picker
+                label="Agents"
+                hint="Leave empty to allow all agents."
+                entries={state.agents}
+                value={draft.agents}
+                onChange={(v) => update("agents", v)}
+              />
+              <Picker
+                label="Skills"
+                hint="Additional skills for this project."
+                entries={state.skills}
+                value={draft.skills}
+                onChange={(v) => update("skills", v)}
+              />
+              <ErrorState message={error} />
+              <div className="project-button-row">
+                {editing && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mr-auto"
+                    data-testid="project-delete-btn"
+                    onClick={() => void deleteProject(draft.id, draft.name)}
+                  >
+                    <Trash2 /> Delete
+                  </button>
+                )}
+                <button type="button" disabled={busy} onClick={close}>
+                  Cancel
+                </button>
+                <button type="submit" className="primary" disabled={busy}>
+                  <Save /> Save
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || !draft.name.trim()}
+                  onClick={() => void saveProject(true)}
+                >
+                  <Play /> Save and start
+                </button>
+              </div>
+            </>
+          )}
+        </Dialog>
       )}
     </div>
   );
