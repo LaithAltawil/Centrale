@@ -10,6 +10,12 @@ Last checked: 2026-12-25. This is a careful reading of public terms, not legal a
 4. A route is on in public builds only if the vendor's own text allows it. Unclear routes stay off until the vendor confirms in writing.
 5. Use vendor names in plain text to say what Centrale works with. No vendor logos and no implied endorsement.
 
+## Account logins for Claude and Codex
+
+Decided 2026-12-25: released installers do not support running Claude Code on a Claude subscription or Codex on a ChatGPT login. There is no setting to turn it on. This changes only if the vendor confirms in writing that it is allowed.
+
+Developers running Centrale from source have a switch for testing on their own account. Released builds ignore it. It does not change the vendor's terms.
+
 ## Current providers
 
 | Provider | Route | Public build | Basis |
