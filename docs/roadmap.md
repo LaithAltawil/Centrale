@@ -4,10 +4,17 @@ What comes after the current work, in order. The path to 1.0 itself is in the [r
 
 Each item says what "done" means, so it can be built and checked on its own.
 
+## The idea
+
+Many tools run coding agents in parallel. Centrale should be the one where **agents have to prove their work**.
+
+Good engineering habits are usually given to agents as instructions, which an agent can skip. Centrale controls the steps, the files and the checks, so it can enforce them in code: the test has to fail before the fix, the writer cannot change the test, and a reviewer's finding counts only if it can be reproduced.
+
 ## Before the beta: finish what exists
 
 | Item | Why | Done when |
 | --- | --- | --- |
+| **Setup command per project** | Each step gets a clean copy without installed packages, so tests often cannot run. This is a [known request](https://github.com/smtg-ai/claude-squad/issues/260) in similar tools | A project can name a command such as `npm ci`; it runs before the step and its result is shown |
 | Warn before quitting | Quitting stops active runs without asking | Quit names the active runs and offers to keep them going |
 | Warn when exporting a step whose checks failed | The export only looks for a change, not for a passed check | The dialog names the failed check and needs a second confirmation |
 | Clear message when a check's program is missing | On Windows, `python` can be a Microsoft Store placeholder that fails with a confusing message | The placeholder is skipped, or the message says what to install |
@@ -15,39 +22,51 @@ Each item says what "done" means, so it can be built and checked on its own.
 | Show the disclaimer during setup | It is only at the bottom of the Providers page | It appears in the first-run guide |
 | Test the installers on clean computers | They build, but nobody has installed one | Install, run, upgrade and uninstall pass on Windows 11 and Ubuntu |
 
-## 1.1: Spend less, waste nothing
-
-The live allowance is the start. The next step is to act on it.
+## 1.1: Prove it
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
-| **Allowance check before a run** | The plan warns when a tool is low, for example "Antigravity has 17% left until tomorrow" | The warning appears in the plan and never blocks without asking |
-| **Pause at a reserve** | Keep, say, 20% of a limit for your own work | A run pauses before the next step once the reserve is reached |
-| **Continue after reset** | A run paused by a limit offers to resume when the limit resets | It resumes at the reset time, only if you agreed beforehand |
-| **Learned step budgets** | Limits based on what similar steps really used, not one fixed number | The suggestion shows the past runs it comes from |
-| **Cost in money** | For API keys, an estimated price beside the tokens, plus a spending cap | Always labelled "estimated", with the date of the price list |
+| **Before-and-after proof** | For a bug fix, one step writes a test. Centrale runs it on the original code, where it must fail, and again after the fix, where it must pass | Both results come from Centrale's own check, never from what an agent says |
+| **Locked tests** | The writer cannot change the tests that judge its work. It can stop and report that a test looks wrong | Any change to a locked file fails the step, including deleting or renaming it |
+| **Proven findings** | A reviewer attaches a test that shows the problem. Centrale runs it and marks the finding proven or unproven | Proven findings go back to the writer. Unproven ones are shown but block nothing |
+| **Fix loop** | The writer gets the exact failure and tries again | Stops after a set number of rounds or when the budget runs out |
+| **Proof report** | One page with the goal, changes, check results, findings, approvals and tokens used, exported with the branch | Readable without Centrale, usable as a pull request description, and scanned for secrets |
+| **Quick, Standard and Full** | Small jobs use one agent. More agents only when the work splits or the risk is high | The plan says why each agent is there |
+
+Why: [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT) sets out these habits as skills, and it inspired this section. [ImpossibleBench](https://arxiv.org/abs/2510.20270) shows that agents do exploit tests. Google found that extra agents [made strictly sequential tasks 39 to 70% worse](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/).
+
+## 1.2: Find the best agent for your code
+
+| Feature | What you get | Done when |
+| --- | --- | --- |
+| **Arena** | Two or three tools attempt the same task. Your checks rule out failures first, then you compare changes, tokens and time | All start from the same commit with the same checks. An optional AI judge does not see which tool wrote what |
+| **Take the best parts** | Start from the winner and bring in chosen parts of the others | The combined change passes all checks again |
+| **Your own scoreboard** | Which tool, model and writer-reviewer pair works best on your repository | Shows the number of runs and never ranks on too few |
+| **Replay** | Repeat past tasks with a new model or skill to see if it really helps | Same commit, same checks, several attempts |
+
+Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude reviewing Codex drafts raised the pass rate from 71.6% to 89.7%, while Codex reviewing Claude drafts lowered it from 91.4% to 82.8%. It used older models on puzzle tasks, so people should be able to measure their own.
+
+## 1.3: Easy to adopt and extend
+
+| Feature | What you get | Done when |
+| --- | --- | --- |
+| **Command line** | `centrale run` in a terminal or in CI, using the same engine | A run started there appears in the app |
+| **Workflows as files** | Teams and workflows in a `.centrale` folder, shared and reviewed like code | A file from someone else cannot grant itself permissions or run a check until you approve it |
+| **Issue to draft pull request** | Start from a GitHub issue and finish with a draft that includes the proof report | Uses your own GitHub CLI and asks before anything leaves your computer |
+| **Provider kit** | A documented adapter interface with a ready-made set of restriction tests | A new provider can be added without touching the engine |
+| **Lessons inbox** | After repeated failures, Centrale suggests a check or a short rule | You approve each one. Checks are preferred, because [long context files](https://arxiv.org/abs/2602.11988) add cost without generally helping |
+| **Spec import** | Use goals and acceptance criteria from Spec Kit, OpenSpec or Kiro files | Each criterion is linked to a check or marked "needs a person" |
+
+## 1.4: Spend less, waste nothing
+
+| Feature | What you get | Done when |
+| --- | --- | --- |
+| **Allowance check before a run** | A warning in the plan when a tool is low | It never blocks without asking |
+| **Pause at a reserve** | Keep part of a limit for your own work | A run pauses before the next step once the reserve is reached |
+| **Continue after reset** | A paused run offers to resume when the limit resets | Only if you agreed beforehand |
+| **Learned step budgets** | Limits based on what similar steps really used | The suggestion shows the runs it comes from |
+| **Cost in money** | For API keys, an estimated price and a spending cap | Always labelled "estimated", with the date of the price list |
 | **DeepSeek balance** | DeepSeek documents a balance lookup | Works with a key you enter for this purpose, kept in the system keychain |
-| **Codex limits** | The Codex app server documents its rate limits, for ChatGPT logins only | Built only if OpenAI confirms that login route |
-
-## 1.2: Better results from teams
-
-| Feature | What you get | Done when |
-| --- | --- | --- |
-| **Fix loop** | When a check or reviewer rejects a change, the writer gets the exact failure and tries again | Stops after a set number of rounds or when the budget runs out |
-| **Structured reviews** | Reviewers return a verdict and a list of findings with file and line | Findings appear beside the code, and a "reject" stops the steps after it |
-| **Side by side** | Two tools attempt the same task, you compare changes, checks and cost, then pick one | Both use the same commit and the same checks |
-| **Partial export** | Choose which files go into the branch | Checks run again on exactly what is exported |
-| **Follow-up runs** | Continue from a finished run instead of starting over | The new run starts from the earlier run's changes |
-| **Pull request draft** | Create a draft from an exported branch, with a summary and check results | Uses your own GitHub CLI and always asks before anything leaves your computer |
-
-## 1.3: Knows your project
-
-| Feature | What you get | Done when |
-| --- | --- | --- |
-| **Project scan** | Suggested checks and rules from files such as `package.json`, `pyproject.toml` and `AGENTS.md` | Suggestions are shown for approval and never run on their own |
-| **Project memory** | Short notes a run learned, such as "tests need the database running" | You approve each note, and can edit or delete it |
-| **Skill tests** | See whether a skill improves results or only adds tokens | Compares runs with and without the skill on the same task |
-| **Team sharing** | Export and import teams and workflows as one file | Imports are checked and can never contain a program to run |
 
 ## Later
 
@@ -55,15 +74,27 @@ The live allowance is the start. The next step is to act on it.
 - **Stronger isolation.** Run steps and checks in a container where one is available. This is the biggest safety gain and the hardest to do well on both systems.
 - **OpenCode 2.** Support the new version once its renamed permission settings pass the same restriction tests.
 - **Run statistics.** Success rate, time and cost by role and model, from your own history.
+- **Project scan.** Suggested checks from files such as `package.json` and `pyproject.toml`, always for you to approve.
+- **Partial export and follow-up runs.** Export chosen files after checking them again, or continue from a finished run.
+- **Approve from your phone.** Popular in similar tools, but it needs a secure connection design first.
+- **Codex limits.** Only if OpenAI confirms the ChatGPT login route.
 - **Automatic updates.** Needs signed releases first.
 - **macOS.** Needs a paid Apple developer account and a Mac to test on.
 
 ## Not planned
 
 - A Centrale account, cloud service or usage tracking.
-- Reading, sharing or pooling provider logins.
+- Reading, sharing or pooling provider logins, or switching accounts to get around a limit.
 - Merging or pushing to your branches automatically.
+
+## Launch
+
+1. **A headline people remember.** For example: "Your coding agents have to prove it."
+2. **A 30-second demo.** A test fails, an agent fixes it, another agent tries to break the fix, and the proof report appears.
+3. **One-line install** through winget and a Linux script, once releases are signed.
+4. **Public proof.** Build Centrale with Centrale and publish the proof reports, including the failures.
+5. **A welcome for contributors.** Good first issues, the provider kit, a security contact and a code of conduct.
 
 ## Order
 
-Start with the beta list, because it protects people's work. Then **allowance check**, **fix loop** and **structured reviews**: the first builds on what already works, and the other two improve every team at once. Container isolation should start as an experiment on `lab/engine` alongside 1.2.
+Beta fixes, then **before-and-after proof**, **locked tests** and the **proof report**. Those three make the demo. Next come the fix loop and proven findings, then the arena. Container isolation starts as an experiment on `lab/engine`.
