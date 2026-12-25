@@ -204,6 +204,7 @@ def test_env_allowlist(monkeypatch, tmp_path):
 
 
 def test_open_terminal_uses_allowlisted_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("CENTRALE_ALLOW_SUBSCRIPTION_CLI", "codex")
     monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@localhost/db")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
     monkeypatch.setenv("GH_TOKEN", "ghp_1234567890123456")
@@ -409,6 +410,7 @@ def test_process_timeout():
 
 
 def test_terminal_never_falls_back_to_path(monkeypatch):
+    monkeypatch.setenv("CENTRALE_ALLOW_SUBSCRIPTION_CLI", "codex")
     monkeypatch.setattr(p.runtimes, "command", lambda name: [])
     monkeypatch.setattr(p, "_binary", lambda name: "path-command")
     with pytest.raises(ValueError, match="managed"):
@@ -432,3 +434,13 @@ def test_kill_handles_missing_systemroot(monkeypatch):
     proc = DummyProc()
     asyncio.run(p._kill(proc))
     assert proc.killed or proc.returncode == -9
+
+
+def test_codex_login_is_offered_only_where_it_works(monkeypatch):
+    monkeypatch.delenv("CENTRALE_ALLOW_SUBSCRIPTION_CLI", raising=False)
+    with pytest.raises(ValueError, match="own terminal"):
+        asyncio.run(p.open_terminal("codex", "login"))
+    monkeypatch.setenv("CENTRALE_ALLOW_SUBSCRIPTION_CLI", "codex")
+    monkeypatch.setattr("sys.frozen", True, raising=False)
+    with pytest.raises(ValueError, match="own terminal"):
+        asyncio.run(p.open_terminal("codex", "login"))

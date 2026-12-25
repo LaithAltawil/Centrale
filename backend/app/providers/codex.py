@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from . import common
 from .base import Adapter, Command, Status, ensure_policy
 from .common import (
     _LIMIT,
@@ -63,6 +64,10 @@ class Codex(Adapter):
         status.available = status.auth_type != "unknown"
         status.details = status.details or "Read-only Codex exec."
         return ensure_policy(self.name, self.label, status)
+
+    def login_argv(self, operation):
+        # `codex login` opens the ChatGPT sign-in, so offer it only where that works.
+        return ["login"] if common.subscription_allowed(self.name) else None
 
     def models(self, output):
         return cached_models()

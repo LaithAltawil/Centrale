@@ -76,13 +76,33 @@ export default function ProviderPanel({
               <StatusBadge status={p.available ? "available" : "setup"}>
                 {p.available
                   ? "Ready"
-                  : p.id === "deepcode" || p.id === "claude"
+                  : p.id === "deepcode"
                     ? "Manual only"
-                    : "Setup required"}
+                    : p.policy_blocked
+                      ? "API key needed"
+                      : "Setup required"}
               </StatusBadge>
               {p.available && <small>{p.auth}</small>}
             </div>
             <p>{p.details}</p>
+            {p.id === "claude" && !p.available && (
+              <details data-testid="claude-setup">
+                <summary>How to set up Claude Code</summary>
+                <ol className="setup-steps">
+                  {!p.installed && (
+                    <li>Install Claude Code using the guide below.</li>
+                  )}
+                  <li>
+                    Create an API key in the Claude Console. API use is billed
+                    separately from Claude subscriptions.
+                  </li>
+                  <li>
+                    Save it as an environment variable named{" "}
+                    <code>ANTHROPIC_API_KEY</code>, then restart Centrale.
+                  </li>
+                </ol>
+              </details>
+            )}
             {p.capabilities && (
               <div
                 className="flex gap-1.5 flex-wrap"
@@ -127,7 +147,7 @@ export default function ProviderPanel({
                   Installed
                 </span>
               )}
-              {p.id !== "claude" && p.managed && (
+              {p.can_login && p.managed && (
                 <button disabled={busy} onClick={() => action(p.id, "login")}>
                   <KeyRound />
                   {p.id === "deepcode" ? "Set up Plus" : "Sign in"}
@@ -155,7 +175,9 @@ export default function ProviderPanel({
       <small>
         Local setup supports Windows and Linux x64. Codex and Deep Code use
         Node.js and npm. Deep Code runs interactively in its own terminal. No
-        credentials are entered in Centrale.
+        credentials are entered in Centrale. Centrale is not affiliated with these
+        providers. You are responsible for your accounts and for following each
+        provider’s terms.
       </small>
     </>
   );

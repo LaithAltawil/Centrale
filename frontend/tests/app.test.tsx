@@ -35,7 +35,7 @@ describe("main flow", { timeout: 20000 }, () => {
     fireEvent.click(previewButton);
 
     const preview = await screen.findByTestId("run-preview");
-    expect(preview).toHaveTextContent(/Up to 1\D?234 tokens/);
+    expect(preview).toHaveTextContent(/Budget: 1\D?234 tokens/);
     expect(backend.find("POST", "preview")[0].body).toMatchObject({
       objective: "Ship it",
       target: "coder",

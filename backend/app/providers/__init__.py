@@ -88,6 +88,7 @@ async def _probe(name, *, use_cache: bool = True):
         auth="unknown",
         auth_type="unknown",
         policy_blocked=False,
+        can_login=adapter.login_argv("login") is not None,
         available=False,
         models=[],
         details=adapter.blocked or "Native executable required on PATH.",

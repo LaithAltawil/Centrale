@@ -19,7 +19,7 @@ export const defaults = {
     instructions: "",
     skills: [],
     reasoning: "",
-    limit: 8000,
+    limit: 60000,
     timeout: 600,
     concurrency: 1,
     retries: 0,
@@ -29,7 +29,7 @@ export const defaults = {
     members: [],
     reviewer: "",
     skills: [],
-    budget: 40000,
+    budget: 300000,
     enabled: true,
   },
   skills: {

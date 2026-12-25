@@ -1043,3 +1043,9 @@ li:not(:last-child) > .stage::after {
 .ready-text {
   color: var(--ok);
 }
+.setup-steps {
+  list-style: decimal;
+  padding-left: 20px;
+  margin: 10px 0;
+  font-size: 14px;
+}

@@ -27,7 +27,7 @@ export default function RunPreview({
         </button>
       </div>
       <p>
-        Up to {preview.budget.toLocaleString()} tokens across{" "}
+        Budget: {preview.budget.toLocaleString()} tokens across{" "}
         {preview.tasks.length} {preview.tasks.length === 1 ? "step" : "steps"}
       </p>
       {preview.tasks.map((task) => (

@@ -128,6 +128,9 @@ export type Provider = {
   managed?: boolean;
   available: boolean;
   auth: string;
+  auth_type?: "api_key" | "cloud" | "subscription" | "none" | "unknown";
+  policy_blocked?: boolean;
+  can_login?: boolean;
   details: string;
   models: string[];
   capabilities?: ProviderCapabilities;

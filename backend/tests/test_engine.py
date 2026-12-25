@@ -596,3 +596,18 @@ def test_structured_artifact_handoff_diff_and_json():
     parsed = json.loads(json_body)
     assert isinstance(parsed, dict)
     assert parsed.get("_truncated") is True
+
+
+def test_cached_input_does_not_use_up_the_budget():
+    def go(cached):
+        async def invoke(task, context):
+            return {"text": "ok", "tokens": 90, "cached_tokens": cached}
+
+        tasks = [task("a", limit=50), task("b", ["a"], limit=50)]
+        return asyncio.run(run(tasks, 100, invoke, ignore))
+
+    done, stopped = go(80), go(0)
+    assert [r["status"] for r in done] == ["completed", "completed"]
+    assert [r["tokens"] for r in done] == [90, 90]
+    assert all("cached" not in r for r in done)
+    assert [r["status"] for r in stopped] == ["completed", "paused"]

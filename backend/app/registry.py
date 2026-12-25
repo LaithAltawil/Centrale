@@ -69,7 +69,7 @@ class Agent(Record):
     model: str
     role: str
     reasoning: str = ""
-    limit: int = Field(default=8000, ge=1, le=2000000)
+    limit: int = Field(default=60_000, ge=1, le=2000000)
     timeout: int = Field(default=180, ge=1, le=3600)
     retries: int = Field(default=0, ge=0, le=3)
     concurrency: int = Field(default=1, ge=1, le=20)
@@ -176,7 +176,7 @@ class Team(Record):
     duties: dict[str, str] = {}
     members: list[str] = Field(min_length=1, max_length=64)
     reviewer: str = ""
-    budget: int = Field(default=40000, gt=0, le=50_000_000)
+    budget: int = Field(default=300_000, gt=0, le=50_000_000)
     dag: list[DagNode] | None = None
 
     @field_validator("members")

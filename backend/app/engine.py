@@ -527,6 +527,9 @@ async def _attempt(invoke, task, context, artifacts: dict):
             raise TypeError("Provider returned non-text output")
         if isinstance(result.get("patch"), str):
             artifacts["patch"] = result["patch"]
+        cached = result.get("cached_tokens")
+        if type(cached) is int and cached > 0:
+            artifacts["cached"] = cached
         tokens = result.get("tokens")
         if tokens is None:
             # Approximate input and output together when the provider omits usage.
@@ -791,8 +794,11 @@ async def run(
                         continue
                     raise asyncio.CancelledError()
                 status, message, used, source, retryable = finished.result()
+                # Re-read cached input is a fraction of the price of fresh tokens and
+                # grows with every tool call, so budgets count only the rest.
+                cached = produced[key].pop("cached", 0)
                 for pool in scopes[key]:
-                    pool.reconcile(task["limit"], used)
+                    pool.reconcile(task["limit"], max(0, used - cached))
                 row["tokens"] += used
                 if row["source"] != "estimated":
                     row["source"] = source
