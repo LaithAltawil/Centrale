@@ -1,5 +1,4 @@
 import { lazy, Suspense, useState } from "react";
-import { ChevronRight, Moon, RefreshCw, Sun } from "lucide-react";
 import { api } from "../api/client";
 import { confirmDialog } from "../api/desktop";
 import type { AppState, Kind, Preview } from "../api/types";
@@ -13,8 +12,8 @@ import { defaults } from "../features/library/defaults";
 import ProviderPanel from "../features/providers/ProviderPanel";
 import SessionList from "../features/sessions/SessionList";
 import ErrorBoundary from "./ErrorBoundary";
-import Navigation from "./Navigation";
-import type { Page } from "./pages";
+import Navigation, { SubNavigation } from "./Navigation";
+import { labels, type Page } from "./pages";
 import { useBackend } from "./useBackend";
 import { useTheme } from "./useTheme";
 
@@ -135,46 +134,29 @@ export default function App() {
 
   return (
     <>
-      <Navigation page={page} navigate={navigate} />
+      <Navigation
+        page={page}
+        navigate={navigate}
+        status={offline ? "Disconnected" : state ? "Connected" : "Connecting…"}
+        offline={!!offline}
+        theme={theme}
+        toggleTheme={toggle}
+        refresh={reload}
+      />
       <main>
-        <header>
-          <span>Workspace</span>
-          <ChevronRight />
-          <b className="capitalize">{page}</b>
-          <span className="ml-auto">
-            {offline ? "Disconnected" : state ? "Local server" : "Connecting…"}
-          </span>
-          <button
-            type="button"
-            title={
-              theme === "light"
-                ? "Switch to dark theme"
-                : "Switch to light theme"
-            }
-            aria-label="Toggle theme"
-            data-testid="theme-toggle"
-            onClick={toggle}
-          >
-            {theme === "light" ? <Moon /> : <Sun />}
-          </button>
-          <button type="button" title="Refresh" onClick={reload}>
-            <RefreshCw />
-          </button>
-        </header>
         <section className="stack">
+          <SubNavigation page={page} navigate={navigate} />
           <ErrorState message={offline || error} />
           <ErrorBoundary>
+            {!state && !offline && <p role="status">Starting Centrale…</p>}
             {state && (
               <>
                 {page !== "command" &&
                   page !== "projects" &&
-                  page !== "roles" && (
-                    <h1 className="capitalize">
-                      {run ? "Session details" : page}
-                    </h1>
-                  )}
+                  page !== "roles" &&
+                  !run && <h1>{labels[page]}</h1>}
                 {page === "projects" && (
-                  <Suspense fallback="Loading projects...">
+                  <Suspense fallback="Loading projects…">
                     <Projects
                       state={state}
                       reload={reload}
@@ -199,7 +181,7 @@ export default function App() {
                 )}
                 {page === "sessions" &&
                   (run ? (
-                    <Suspense fallback="Opening session...">
+                    <Suspense fallback="Opening run…">
                       <Inspector
                         key={id}
                         run={run}

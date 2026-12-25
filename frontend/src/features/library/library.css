@@ -1,8 +1,8 @@
 .catalog-library {
-  --lib-accent: var(--accent, #5146e5);
-  --lib-ink: var(--ink, #202943);
-  --lib-muted: var(--muted, #586781);
-  --lib-line: var(--line, #dce2ee);
+  --lib-accent: var(--accent);
+  --lib-ink: var(--ink);
+  --lib-muted: var(--muted);
+  --lib-line: var(--line);
   color: var(--lib-ink);
   display: flex;
   flex-direction: column;
@@ -15,7 +15,7 @@
   padding: 23px 25px;
   border: 1px solid var(--lib-line);
   border-radius: 17px;
-  background: var(--surface, white);
+  background: var(--surface);
 }
 .library-intro-icon,
 .library-icon {
@@ -23,21 +23,21 @@
   place-items: center;
   flex: none;
   color: var(--lib-accent);
-  background: #eeecff;
-  border: 1px solid #e1ddff;
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
 }
 .library-intro-icon {
   width: 54px;
   height: 54px;
   border-radius: 15px;
-  background: white;
+  background: var(--surface);
 }
 .library-intro-icon svg {
   width: 26px;
   height: 26px;
 }
 .library-eyebrow {
-  color: #5146b5;
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.09em;
@@ -63,7 +63,7 @@
   gap: 9px;
   flex: 1 1 220px;
   padding-left: 13px;
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--lib-line);
   border-radius: 10px;
   color: var(--lib-muted);
@@ -76,7 +76,7 @@
   padding-left: 0;
 }
 .library-search:focus-within {
-  outline: 2px solid #8178ee;
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .library-search input:focus {
@@ -104,8 +104,8 @@
   padding: 19px;
   border: 1px solid var(--lib-line);
   border-radius: 15px;
-  background: white;
-  box-shadow: 0 2px 5px #26376308;
+  background: var(--surface);
+  box-shadow: 0 2px 5px transparent;
 }
 .library-card-top {
   width: 100%;
@@ -130,15 +130,15 @@
 .library-actions button {
   border: 0;
   padding: 7px;
-  color: #586781;
+  color: var(--muted);
   background: transparent;
 }
 .library-actions button:hover {
   color: var(--lib-accent);
-  background: #f0efff;
+  background: var(--accent-soft);
 }
 .library-dept {
-  color: #5145b3;
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.035em;
@@ -182,7 +182,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  color: #4b43b5;
+  color: var(--accent);
   font-size: 13px;
   font-weight: 650;
   border: 0;

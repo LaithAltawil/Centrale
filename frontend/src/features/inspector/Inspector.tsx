@@ -5,7 +5,9 @@ import { Check, X, StopCircle, Play, Trash2, ShieldAlert } from "lucide-react";
 import { api } from "../../api/client";
 import { confirmDialog } from "../../api/desktop";
 import type { Log, Run, Task, TraceEvent } from "../../api/types";
-import StatusBadge from "../../ui/StatusBadge";
+import { providerName } from "../providers/names";
+import StatusBadge, { statusIcon } from "../../ui/StatusBadge";
+import { statusLabel } from "../../ui/status";
 import { ErrorState } from "../../ui/States";
 import { Tabs, TabPanel } from "../../ui/Tabs";
 import DiffTab from "./DiffTab";
@@ -57,6 +59,7 @@ export default function Inspector({
   const [tab, setTab] = useState<TabKey>("output");
   const [error, fail] = useState("");
   const [notice, setNotice] = useState("");
+  const [graph, setGraph] = useState(false);
   const [taskBusy, setTaskBusy] = useState(false);
 
   const [traceTaskFilter, setTraceTaskFilter] = useState("");
@@ -121,7 +124,7 @@ export default function Inspector({
           <>
             <b>{t.profile}</b>
             <br />
-            {t.provider} · {t.status}
+            {providerName(t.provider)} · {statusLabel(t.status)}
           </>
         ),
       },
@@ -144,18 +147,21 @@ export default function Inspector({
     taskId: string,
     suffix: string,
     body?: unknown,
-    successMsg?: string,
+    successMsg?: string | ((result: unknown) => string),
   ) {
     setTaskBusy(true);
     fail("");
     setNotice("");
     try {
-      await api(
+      const result = await api(
         `runs/${encodeURIComponent(run.id)}/tasks/${encodeURIComponent(taskId)}/${suffix}`,
         "POST",
         body,
       );
-      if (successMsg) setNotice(successMsg);
+      if (successMsg)
+        setNotice(
+          typeof successMsg === "string" ? successMsg : successMsg(result),
+        );
       onRefresh?.();
     } catch (e) {
       fail(String(e));
@@ -175,13 +181,33 @@ export default function Inspector({
       "Export to Git branch",
     );
     if (!ok) return;
-    await callTaskAction(
-      taskId,
-      "export-branch",
-      { approved: true, branch_name: trimmed },
-      `Exported patch to branch "${trimmed}".`,
-    );
-    setBranchName("");
+    const body = { approved: true, branch_name: trimmed };
+    const url = `runs/${encodeURIComponent(run.id)}/tasks/${encodeURIComponent(taskId)}/export-branch`;
+    setTaskBusy(true);
+    fail("");
+    setNotice("");
+    try {
+      try {
+        await api(url, "POST", body);
+      } catch (e) {
+        // The backend refuses to export possible secrets without a second yes.
+        if (!String(e).includes("Export blocked")) throw e;
+        const names = /possible secrets in (.+?)\. Review/.exec(String(e))?.[1];
+        const anyway = await confirmDialog(
+          `These changes may contain secrets${names ? ` in ${names}` : ""}. Export them to "${trimmed}" anyway?`,
+          "Possible secrets",
+        );
+        if (!anyway) return;
+        await api(url, "POST", { ...body, allow_secrets: true });
+      }
+      setNotice(`Exported changes to branch "${trimmed}".`);
+      setBranchName("");
+      onRefresh?.();
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      setTaskBusy(false);
+    }
   }
 
   async function handleRunDecision(action: "approve" | "reject") {
@@ -214,19 +240,23 @@ export default function Inspector({
 
   const isActive = ACTIVE_RUN_STATUSES.has(run.status);
   const canResume = RESUMABLE_RUN_STATUSES.has(run.status);
-  const diffPatch = current?.patch ?? "";
-  const verifiers = current?.verifiers ?? [];
+  const ordered = [...run.tasks].sort((a, b) => depth(a) - depth(b));
   const copy = (value: string, done: string) =>
     void copyText(value).then((ok) => ok && setNotice(done));
 
   return (
     <div className="stack" data-testid="inspector">
-      <article>
+      <div className="run-head">
+        <div>
+          <h1>{run.objective}</h1>
+          <div className="run-meta">
+            <StatusBadge status={run.status} />
+            <span>{run.target}</span>
+            <span>{stamp(run.created)}</span>
+            {run.workspace && <span>{run.workspace}</span>}
+          </div>
+        </div>
         <div className="toolbar">
-          <StatusBadge status={run.status} />
-          <small className="mr-auto">
-            {run.target} · {stamp(run.created)}
-          </small>
           {["queued", "running", "paused"].includes(run.status) && (
             <button
               type="button"
@@ -244,7 +274,7 @@ export default function Inspector({
               data-testid="resume-run-btn"
               onClick={() => void handleResume()}
             >
-              <Play /> Resume Run
+              <Play /> Resume
             </button>
           )}
           {run.status === "completed" && (
@@ -277,10 +307,7 @@ export default function Inspector({
             </button>
           )}
         </div>
-        <h2>{run.objective}</h2>
-        {run.workspace && <small>{run.workspace}</small>}
-        {run.result && <pre>{run.result}</pre>}
-      </article>
+      </div>
 
       {awaitingTasks.length > 0 && (
         <div
@@ -292,8 +319,9 @@ export default function Inspector({
           <div className="flex items-center gap-2">
             <ShieldAlert />
             <strong>
-              {awaitingTasks.length} task
-              {awaitingTasks.length === 1 ? "" : "s"} awaiting human approval
+              {awaitingTasks.length === 1
+                ? "A step needs your approval"
+                : `${awaitingTasks.length} steps need your approval`}
             </strong>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -306,7 +334,7 @@ export default function Inspector({
                   setTab("hitl");
                 }}
               >
-                Review {t.id}
+                Open {t.profile}
               </button>
             ))}
           </div>
@@ -320,110 +348,135 @@ export default function Inspector({
         </p>
       )}
 
-      <article>
-        <h2>Task graph</h2>
-        <div style={{ height: 280 }}>
-          <ReactFlow
-            fitView
-            fitViewOptions={{ maxZoom: 1 }}
-            nodes={nodes}
-            edges={edges}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            onNodeClick={(_, n) => pick(n.id)}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-          </ReactFlow>
-        </div>
-      </article>
-
-      {current && (
-        <article className="harness-console">
-          <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
-            <h2>Harness console</h2>
-            <select
-              aria-label="Selected task"
-              value={current.id}
-              onChange={(e) => pick(e.target.value)}
-            >
-              {run.tasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.id} · {t.profile} ({t.status})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <Tabs<TabKey>
-            id="inspector"
-            label="Task inspector tabs"
-            active={tab}
-            onChange={setTab}
-            items={[
-              { key: "output", label: "Output" },
-              { key: "traces", label: `Live Traces (${mergedTraces.length})` },
-              {
-                key: "hitl",
-                label: awaitingTasks.length
-                  ? "HITL & Steering (!)"
-                  : "HITL & Steering",
-              },
-              {
-                key: "diff",
-                label:
-                  diffPatch || verifiers.length
-                    ? "Diff & Verifier *"
-                    : "Diff & Verifier",
-              },
-            ]}
-          />
-          <TabPanel id="inspector" tab="output" active={tab}>
-            <OutputTab current={current} copy={copy} />
-          </TabPanel>
-          <TabPanel id="inspector" tab="traces" active={tab}>
-            <TracesTab
-              run={run}
-              traces={mergedTraces}
-              taskFilter={traceTaskFilter}
-              setTaskFilter={setTraceTaskFilter}
-              kindFilter={traceKindFilter}
-              setKindFilter={setTraceKindFilter}
-              autoScroll={autoScroll}
-              setAutoScroll={setAutoScroll}
-              copy={copy}
-            />
-          </TabPanel>
-          <TabPanel id="inspector" tab="hitl" active={tab}>
-            <HitlTab
-              current={current}
-              busy={busy}
-              taskBusy={taskBusy}
-              rejectReason={rejectReason}
-              setRejectReason={setRejectReason}
-              steerNote={steerNote}
-              setSteerNote={setSteerNote}
-              callTaskAction={callTaskAction}
-            />
-          </TabPanel>
-          <TabPanel id="inspector" tab="diff" active={tab}>
-            <DiffTab
-              run={run}
-              current={current}
-              busy={busy}
-              taskBusy={taskBusy}
-              branchName={branchName}
-              setBranchName={setBranchName}
-              exportBranch={handleExportBranch}
-              copy={copy}
-            />
-          </TabPanel>
+      {run.result && (
+        <article>
+          <h2>Result</h2>
+          <pre>{run.result}</pre>
         </article>
       )}
 
+      <div className="run-grid">
+        <article className="stages">
+          <h2>Steps</h2>
+          <ol>
+            {ordered.map((t) => {
+              const Icon = statusIcon(t.status);
+              return (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    className={t === current ? "stage selected" : "stage"}
+                    aria-current={t === current ? "step" : undefined}
+                    onClick={() => pick(t.id)}
+                  >
+                    <span className={"stage-dot " + t.status}>
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <span>
+                      <b>{t.profile}</b>
+                      <small>
+                        {statusLabel(t.status)} · {providerName(t.provider)}
+                      </small>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <details onToggle={(e) => setGraph(e.currentTarget.open)}>
+            <summary>Show how steps connect</summary>
+            {graph && (
+              <div style={{ height: 240 }}>
+                <ReactFlow
+                  fitView
+                  fitViewOptions={{ maxZoom: 1 }}
+                  nodes={nodes}
+                  edges={edges}
+                  nodesDraggable={false}
+                  nodesConnectable={false}
+                  onNodeClick={(_, n) => pick(n.id)}
+                >
+                  <Background />
+                  <Controls showInteractive={false} />
+                </ReactFlow>
+              </div>
+            )}
+          </details>
+        </article>
+
+        {current && (
+          <article className="harness-console">
+            <h2 className="mb-3">{current.profile}</h2>
+            <Tabs<TabKey>
+              id="inspector"
+              label="Step details"
+              active={tab}
+              onChange={setTab}
+              items={[
+                { key: "output", label: "Output" },
+                {
+                  key: "diff",
+                  label: current.files?.length
+                    ? `Changes (${current.files.length})`
+                    : "Changes",
+                },
+                {
+                  key: "hitl",
+                  label:
+                    current.status === "awaiting_approval"
+                      ? "Approve"
+                      : "Guide",
+                },
+                { key: "traces", label: `Activity (${mergedTraces.length})` },
+              ]}
+            />
+            <TabPanel id="inspector" tab="output" active={tab}>
+              <OutputTab current={current} copy={copy} />
+            </TabPanel>
+            <TabPanel id="inspector" tab="traces" active={tab}>
+              <TracesTab
+                run={run}
+                traces={mergedTraces}
+                taskFilter={traceTaskFilter}
+                setTaskFilter={setTraceTaskFilter}
+                kindFilter={traceKindFilter}
+                setKindFilter={setTraceKindFilter}
+                autoScroll={autoScroll}
+                setAutoScroll={setAutoScroll}
+                copy={copy}
+              />
+            </TabPanel>
+            <TabPanel id="inspector" tab="hitl" active={tab}>
+              <HitlTab
+                current={current}
+                busy={busy}
+                taskBusy={taskBusy}
+                rejectReason={rejectReason}
+                setRejectReason={setRejectReason}
+                steerNote={steerNote}
+                setSteerNote={setSteerNote}
+                callTaskAction={callTaskAction}
+              />
+            </TabPanel>
+            <TabPanel id="inspector" tab="diff" active={tab}>
+              <DiffTab
+                run={run}
+                current={current}
+                busy={busy}
+                taskBusy={taskBusy}
+                branchName={branchName}
+                setBranchName={setBranchName}
+                exportBranch={handleExportBranch}
+                copy={copy}
+              />
+            </TabPanel>
+          </article>
+        )}
+      </div>
+
       <article>
         <details>
-          <summary>Session events ({events.length})</summary>
+          <summary>Run events ({events.length})</summary>
           {events.map((e, i) => (
             <details key={i}>
               <summary>

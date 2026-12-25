@@ -111,7 +111,7 @@ describe("Tabs", () => {
 describe("StatusBadge", () => {
   it("pairs the status text with an icon", () => {
     const { container } = render(<StatusBadge status="failed" />);
-    expect(container).toHaveTextContent("failed");
+    expect(container).toHaveTextContent("Failed");
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 });

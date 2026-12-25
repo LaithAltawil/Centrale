@@ -1,6 +1,5 @@
 import { Check, X, StopCircle, Send } from "lucide-react";
 import type { Task } from "../../api/types";
-import StatusBadge from "../../ui/StatusBadge";
 
 const STEERABLE_TASK_STATUSES = new Set([
   "queued",
@@ -32,21 +31,16 @@ export default function HitlTab({
     taskId: string,
     suffix: string,
     body?: unknown,
-    successMsg?: string,
+    successMsg?: string | ((result: unknown) => string),
   ) => Promise<void>;
 }) {
   return (
     <>
-      <div className="flex items-center gap-2">
-        <strong>Task: {current.id}</strong>
-        <StatusBadge status={current.status} />
-      </div>
-
       {current.status === "awaiting_approval" && (
         <div className="hitl-controls" data-testid="hitl-approval-controls">
           <p>
-            This task is paused at a human-in-the-loop gate. Approve to continue
-            or reject with an optional reason.
+            This step is waiting for you. Approve it to continue, or reject it
+            and say why.
           </p>
           <label>
             Rejection reason (optional)
@@ -71,7 +65,7 @@ export default function HitlTab({
                 )
               }
             >
-              <Check /> Approve Task
+              <Check /> Approve
             </button>
             <button
               type="button"
@@ -86,7 +80,7 @@ export default function HitlTab({
                 ).then(() => setRejectReason(""))
               }
             >
-              <X /> Reject Task
+              <X /> Reject
             </button>
           </div>
         </div>
@@ -95,11 +89,11 @@ export default function HitlTab({
       {STEERABLE_TASK_STATUSES.has(current.status) ? (
         <div className="stack">
           <label>
-            Steering note
+            Guidance for this step
             <textarea
               rows={3}
               value={steerNote}
-              placeholder="Provide corrective guidance for this task…"
+              placeholder="Provide corrective guidance for this step…"
               onChange={(e) => setSteerNote(e.target.value)}
             />
           </label>
@@ -114,11 +108,15 @@ export default function HitlTab({
                   current.id,
                   "steer",
                   { note: steerNote.trim() },
-                  `Steering note sent to "${current.id}".`,
+                  (result) =>
+                    (result as { applies_to?: string } | null)?.applies_to ===
+                    "next_attempt"
+                      ? "This step is already running. It will only see your guidance if it retries."
+                      : "Guidance saved. The step will see it when it starts.",
                 ).then(() => setSteerNote(""))
               }
             >
-              <Send /> Send Steering Note
+              <Send /> Send guidance
             </button>
             <button
               type="button"
@@ -133,15 +131,15 @@ export default function HitlTab({
                 )
               }
             >
-              <StopCircle /> Cancel Task
+              <StopCircle /> Cancel step
             </button>
           </div>
         </div>
       ) : (
         <p>
           <small>
-            Task is in terminal state "{current.status}". Steering and task
-            cancellation are only available for active or waiting tasks.
+            This step has ended. You can only guide or cancel steps that are
+            waiting or running.
           </small>
         </p>
       )}

@@ -96,7 +96,7 @@ export default function DiffTab({
         >
           <AlertTriangle />
           <div>
-            <strong>Potential secrets detected in diff</strong>
+            <strong>These changes may contain secrets</strong>
             <div>{secretHits.join(", ")}</div>
           </div>
         </div>
@@ -114,7 +114,7 @@ export default function DiffTab({
           </ul>
         ) : (
           <EmptyState>
-            <small>No file changes recorded for this task.</small>
+            <small>This step changed no files.</small>
           </EmptyState>
         )}
       </div>
@@ -122,7 +122,7 @@ export default function DiffTab({
       {diffPatch ? (
         <>
           <div className="flex items-center justify-between gap-2">
-            <strong>Unified diff</strong>
+            <strong>Diff</strong>
             <button
               type="button"
               onClick={() => copy(diffPatch, "Diff copied.")}
@@ -149,19 +149,19 @@ export default function DiffTab({
                 data-testid="export-branch-btn"
                 onClick={() => void exportBranch(current.id)}
               >
-                <GitBranch /> Export Branch
+                <GitBranch /> Export branch
               </button>
             </div>
           )}
         </>
       ) : (
         <EmptyState>
-          <small>No patch captured for this task.</small>
+          <small>Nothing to export.</small>
         </EmptyState>
       )}
 
       <div>
-        <strong>Verifier results ({verifiers.length})</strong>
+        <strong>Checks ({verifiers.length})</strong>
         {verifiers.length > 0 ? (
           <div className="stack mt-2">
             {verifiers.map((v, i) => (
@@ -170,7 +170,7 @@ export default function DiffTab({
           </div>
         ) : (
           <EmptyState>
-            <small>No verifier commands ran for this task.</small>
+            <small>No checks ran for this step.</small>
           </EmptyState>
         )}
       </div>

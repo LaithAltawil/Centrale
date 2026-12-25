@@ -1,33 +1,95 @@
-import { pages, type Page } from "./pages";
+import { Moon, RefreshCw, Sun } from "lucide-react";
+import Logo from "../ui/Logo";
+import { labels, sectionOf, sections, type Page } from "./pages";
+import type { Theme } from "./useTheme";
 
 export default function Navigation({
+  page,
+  navigate,
+  status,
+  offline,
+  theme,
+  toggleTheme,
+  refresh,
+}: {
+  page: Page;
+  navigate: (page: Page) => void;
+  status: string;
+  offline: boolean;
+  theme: Theme;
+  toggleTheme: () => void;
+  refresh: () => void;
+}) {
+  const current = sectionOf(page);
+  return (
+    <aside>
+      <div className="brand">
+        <Logo />
+        centrale
+      </div>
+      <nav aria-label="Main">
+        {sections.map((section) => (
+          <button
+            key={section.label}
+            className={section === current ? "active" : ""}
+            aria-current={section === current ? "page" : undefined}
+            onClick={() => navigate(section.pages[0])}
+          >
+            <section.icon />
+            {section.label}
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-foot">
+        <span className={offline ? "connection offline" : "connection"}>
+          {status}
+        </span>
+        <button
+          type="button"
+          title={
+            theme === "light" ? "Switch to dark theme" : "Switch to light theme"
+          }
+          aria-label="Toggle theme"
+          data-testid="theme-toggle"
+          onClick={toggleTheme}
+        >
+          {theme === "light" ? <Moon /> : <Sun />}
+        </button>
+        <button
+          type="button"
+          title="Refresh"
+          aria-label="Refresh"
+          onClick={refresh}
+        >
+          <RefreshCw />
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/** Pages inside the current section, such as Teams and Agents in Library. */
+export function SubNavigation({
   page,
   navigate,
 }: {
   page: Page;
   navigate: (page: Page) => void;
 }) {
+  const section = sectionOf(page);
+  if (section.pages.length < 2) return null;
   return (
-    <aside>
-      <div className="brand">
-        <img src="/centrale.png" alt="" width="36" height="36" />
-        Centrale
-      </div>
-      <nav aria-label="Main">
-        {Object.entries(pages).map(([key, Icon]) => (
-          <div key={key}>
-            {key === "agents" && <small>Configuration</small>}
-            <button
-              className={page === key ? "active" : ""}
-              aria-current={page === key ? "page" : undefined}
-              onClick={() => navigate(key as Page)}
-            >
-              <Icon />
-              {key}
-            </button>
-          </div>
-        ))}
-      </nav>
-    </aside>
+    <nav className="subnav" aria-label={section.label}>
+      {section.pages.map((key) => (
+        <button
+          key={key}
+          className={key === page ? "active" : ""}
+          aria-current={key === page ? "page" : undefined}
+          onClick={() => navigate(key)}
+        >
+          {labels[key]}
+        </button>
+      ))}
+    </nav>
   );
 }

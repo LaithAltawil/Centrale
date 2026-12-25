@@ -122,7 +122,7 @@ export default function ProviderPanel({
                 </button>
               )}
               {p.managed && (
-                <span className="inline-flex items-center gap-1 text-sm text-emerald-700">
+                <span className="inline-flex items-center gap-1 text-sm ready-text">
                   <CheckCircle2 />
                   Installed
                 </span>
@@ -143,7 +143,7 @@ export default function ProviderPanel({
                 href={sources[p.id]}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 ml-auto text-sm text-indigo-700"
+                className="inline-flex items-center gap-1 ml-auto text-sm underline"
               >
                 Guide
                 <ExternalLink />

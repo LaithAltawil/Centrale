@@ -125,9 +125,9 @@ describe("Inspector", () => {
     );
 
     const banner = await screen.findByTestId("hitl-banner");
-    expect(banner).toHaveTextContent("1 task awaiting human approval");
+    expect(banner).toHaveTextContent("A step needs your approval");
 
-    fireEvent.click(within(banner).getByRole("button", { name: "Review task-1" }));
+    fireEvent.click(within(banner).getByRole("button", { name: /^Open / }));
     expect(screen.getByTestId("panel-hitl")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("task-approve-btn"));
@@ -217,7 +217,7 @@ describe("Inspector", () => {
     expect(consoleEl).toHaveTextContent("from-live-3");
     expect(consoleEl).not.toHaveTextContent("ignore-me");
     expect(screen.getByTestId("inspector-tab-traces")).toHaveTextContent(
-      "Live Traces (3)",
+      "Activity (3)",
     );
 
     fireEvent.change(screen.getByLabelText("Filter traces by kind"), {
@@ -319,6 +319,30 @@ describe("Inspector", () => {
         "POST",
         { approved: true, branch_name: "feat/exported-patch" },
       );
+    });
+
+    // A blocked export needs a second, explicit yes.
+    const exports = () =>
+      apiMock.mock.calls.filter((c) => String(c[0]).endsWith("export-branch"));
+    const blocked = new Error(
+      "Export blocked: possible secrets in config.py. Review them, then set allow_secrets to export anyway.",
+    );
+    for (const answer of [false, true]) {
+      apiMock.mockClear();
+      confirmDialogMock.mockClear();
+      apiMock.mockRejectedValueOnce(blocked);
+      confirmDialogMock.mockResolvedValueOnce(true).mockResolvedValueOnce(answer);
+      fireEvent.change(branchInput, { target: { value: "feat/two" } });
+      await waitFor(() => expect(screen.getByTestId("export-branch-btn")).toBeEnabled());
+      fireEvent.click(screen.getByTestId("export-branch-btn"));
+      await waitFor(() => expect(confirmDialogMock).toHaveBeenCalledTimes(2));
+      expect(confirmDialogMock.mock.calls[1][0]).toContain("config.py");
+      await waitFor(() => expect(exports()).toHaveLength(answer ? 2 : 1));
+    }
+    expect(exports()[1][2]).toEqual({
+      approved: true,
+      branch_name: "feat/two",
+      allow_secrets: true,
     });
   });
 

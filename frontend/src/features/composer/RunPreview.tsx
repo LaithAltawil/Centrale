@@ -1,5 +1,6 @@
 import { ArrowUpRight, X } from "lucide-react";
 import type { Preview } from "../../api/types";
+import { providerName } from "../providers/names";
 
 export default function RunPreview({
   preview,
@@ -15,7 +16,7 @@ export default function RunPreview({
   return (
     <article data-testid="run-preview">
       <div className="flex items-center justify-between gap-2">
-        <h2>Run preview</h2>
+        <h2>Review the plan</h2>
         <button
           type="button"
           aria-label="Dismiss preview"
@@ -25,11 +26,15 @@ export default function RunPreview({
           <X /> Dismiss
         </button>
       </div>
-      <p>Token budget · {preview.budget}</p>
+      <p>
+        Up to {preview.budget.toLocaleString()} tokens across{" "}
+        {preview.tasks.length} {preview.tasks.length === 1 ? "step" : "steps"}
+      </p>
       {preview.tasks.map((task) => (
         <details key={task.id}>
           <summary>
-            {task.profile} · {task.provider} · {task.model || "CLI default"}
+            {task.profile} · {providerName(task.provider)} ·{" "}
+            {task.model || "default model"}
           </summary>
           <p>Effective skills</p>
           {task.manifest.length ? (
@@ -56,7 +61,7 @@ export default function RunPreview({
         data-testid="launch-run-btn"
         onClick={onLaunch}
       >
-        Launch run <ArrowUpRight />
+        Start run <ArrowUpRight />
       </button>
     </article>
   );

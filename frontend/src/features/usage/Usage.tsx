@@ -147,13 +147,13 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
                     <Bar
                       dataKey="measured_tokens"
                       name="Measured"
-                      fill="#504bdd"
+                      fill="var(--accent)"
                       radius={6}
                     />
                     <Bar
                       dataKey="estimated_tokens"
                       name="Estimated"
-                      fill="#e59a24"
+                      fill="var(--warn-line)"
                       radius={6}
                     />
                   </BarChart>
@@ -198,13 +198,13 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
                   <Bar
                     dataKey="measured_tokens"
                     name="Measured"
-                    fill="#187452"
+                    fill="var(--accent)"
                     radius={4}
                   />
                   <Bar
                     dataKey="estimated_tokens"
                     name="Estimated"
-                    fill="#d97706"
+                    fill="var(--warn-line)"
                     radius={4}
                   />
                 </BarChart>

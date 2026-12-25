@@ -35,7 +35,7 @@ describe("main flow", { timeout: 20000 }, () => {
     fireEvent.click(previewButton);
 
     const preview = await screen.findByTestId("run-preview");
-    expect(preview).toHaveTextContent("Token budget · 1234");
+    expect(preview).toHaveTextContent(/Up to 1\D?234 tokens/);
     expect(backend.find("POST", "preview")[0].body).toMatchObject({
       objective: "Ship it",
       target: "coder",
@@ -46,7 +46,7 @@ describe("main flow", { timeout: 20000 }, () => {
     await waitFor(() => expect(backend.find("POST", "runs")).toHaveLength(1));
     expect(backend.confirm).toHaveBeenCalled();
     expect(backend.find("POST", "runs")[0].body).toMatchObject({ approved: true, preview_id: "p1" });
-    await screen.findByRole("heading", { name: "All sessions" });
+    await screen.findByRole("heading", { name: "All runs" });
   });
 
   it("discards a preview when the objective changes and keeps the draft across pages", async () => {
@@ -60,9 +60,9 @@ describe("main flow", { timeout: 20000 }, () => {
     fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "Two" } });
     expect(screen.queryByTestId("run-preview")).not.toBeInTheDocument();
 
-    fireEvent.click(within(document.querySelector("aside")!).getByRole("button", { name: "providers" }));
-    expect(screen.getByRole("heading", { name: "providers", level: 1 })).toBeInTheDocument();
-    fireEvent.click(within(document.querySelector("aside")!).getByRole("button", { name: "command" }));
+    fireEvent.click(within(document.querySelector("aside")!).getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("heading", { name: "Providers", level: 1 })).toBeInTheDocument();
+    fireEvent.click(within(document.querySelector("aside")!).getByRole("button", { name: "Home" }));
     expect(screen.getByLabelText("Objective")).toHaveValue("Two");
   });
 
@@ -91,8 +91,8 @@ describe("navigation", { timeout: 20000 }, () => {
     await startApp();
     const nav = screen.getByRole("navigation", { name: "Main" });
     const current = () => nav.querySelector('[aria-current="page"]');
-    expect(current()).toHaveTextContent("command");
-    fireEvent.click(within(nav).getByRole("button", { name: "sessions" }));
-    expect(current()).toHaveTextContent("sessions");
+    expect(current()).toHaveTextContent("Home");
+    fireEvent.click(within(nav).getByRole("button", { name: "Runs" }));
+    expect(current()).toHaveTextContent("Runs");
   });
 });

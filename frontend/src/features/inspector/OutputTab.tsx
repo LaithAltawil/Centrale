@@ -1,5 +1,7 @@
 import { Copy } from "lucide-react";
 import type { Task } from "../../api/types";
+import { providerName } from "../providers/names";
+import { modeLabel } from "../../ui/status";
 import StatusBadge from "../../ui/StatusBadge";
 import { EmptyState } from "../../ui/States";
 
@@ -16,10 +18,10 @@ export default function OutputTab({
         <div className="flex items-center gap-2 flex-wrap">
           <StatusBadge status={current.status} />
           <small>
-            {current.provider}
+            {providerName(current.provider)}
             {current.model ? ` / ${current.model}` : ""} ·{" "}
-            {current.mode || "read-only"} · {current.tokens ?? "Unknown"} tokens
-            ({current.source || "unreported"})
+            {modeLabel(current.mode)} · {current.tokens ?? "Unknown"} tokens (
+            {current.source || "unreported"})
           </small>
         </div>
         {(current.text || current.error) && (
@@ -41,7 +43,7 @@ export default function OutputTab({
       )}
 
       <div>
-        <strong>Skill manifest</strong>
+        <strong>Skills used</strong>
         {current.manifest && current.manifest.length > 0 ? (
           <ul className="manifest-list">
             {current.manifest.map((item) => (

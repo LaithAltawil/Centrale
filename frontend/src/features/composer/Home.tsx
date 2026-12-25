@@ -4,7 +4,26 @@ import type { AppState } from "../../api/types";
 import type { Page } from "../../app/pages";
 import { providerName } from "../providers/names";
 import Composer from "./Composer";
+import FirstRun from "./FirstRun";
 import type { Composer as Draft } from "./useComposer";
+
+const STARTERS = [
+  [
+    "architecture",
+    "Review architecture",
+    "Trace the main execution path. Identify the most consequential design tradeoff and recommend one improvement.",
+  ],
+  [
+    "quality",
+    "Find test gaps",
+    "Identify the most important missing test. Include the scenario, expected behavior and verification steps.",
+  ],
+  [
+    "product",
+    "Explore a feature",
+    "Turn this idea into a short feature brief with acceptance criteria and unresolved questions. ",
+  ],
+] as const;
 
 export default function Home({
   state,
@@ -35,8 +54,32 @@ export default function Home({
     invalidatePreview,
     allowed,
   } = draft;
+  const starters = STARTERS.filter(([key]) =>
+    state.teams.some((t) => t.id === key && allowed(t)),
+  );
+  function applyStarter(key: string, prompt: string) {
+    invalidatePreview();
+    setMode("simple");
+    assign(key);
+    if (!objective.trim()) write(prompt);
+    document.querySelector("textarea")?.focus();
+  }
+  const ready = state.providers.filter((p) => p.available);
+
   return (
     <>
+      <h1>What should we work on?</h1>
+      {!state.runs.length && (
+        <FirstRun
+          state={state}
+          navigate={navigate}
+          startSample={
+            starters.length
+              ? () => applyStarter(starters[0][0], starters[0][2])
+              : undefined
+          }
+        />
+      )}
       <div className="project-bar">
         <Folder />
         <select
@@ -57,7 +100,7 @@ export default function Home({
             })();
           }}
         >
-          <option value="">Quick session</option>
+          <option value="">No project</option>
           {state.projects.map((p) => (
             <option value={p.id} key={p.id}>
               {p.name}
@@ -68,47 +111,16 @@ export default function Home({
           {project ? "Manage projects" : "Set up a project"}
         </button>
       </div>
-      <div className="hero">
-        <img src="/centrale.png" alt="" width="36" height="36" />
-        <h1>What should we work on?</h1>
-        <p>Choose a specialist or bring a team together.</p>
-      </div>
       <div className="starters">
-        {[
-          [
-            "architecture",
-            "Review architecture",
-            "Trace the main execution path. Identify the most consequential design tradeoff and recommend one improvement.",
-          ],
-          [
-            "quality",
-            "Find test gaps",
-            "Identify the most important missing test. Include the scenario, expected behavior and verification steps.",
-          ],
-          [
-            "product",
-            "Explore a feature",
-            "Turn this idea into a short feature brief with acceptance criteria and unresolved questions. ",
-          ],
-        ]
-          .filter(([key]) =>
-            state.teams.some((t) => t.id === key && allowed(t)),
-          )
-          .map(([key, label, prompt]) => (
-            <button
-              key={key}
-              className={target === key ? "selected" : ""}
-              onClick={() => {
-                invalidatePreview();
-                setMode("simple");
-                assign(key);
-                if (!objective.trim()) write(prompt);
-                document.querySelector("textarea")?.focus();
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        {starters.map(([key, label, prompt]) => (
+          <button
+            key={key}
+            className={target === key ? "selected" : ""}
+            onClick={() => applyStarter(key, prompt)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <Composer
         state={state}
@@ -118,13 +130,17 @@ export default function Home({
         onPreview={onPreview}
         onLaunch={onLaunch}
       />
-      <div className="flex justify-center flex-wrap gap-2">
-        {state.providers.map((p) => (
-          <button key={p.id} onClick={() => navigate("providers")}>
-            <i className={p.available ? "ready" : ""} />
-            {providerName(p.id)}
-          </button>
-        ))}
+      <div className="provider-line">
+        <span>
+          {ready.length
+            ? "Ready to use: " + ready.map((p) => providerName(p.id)).join(", ")
+            : state.providers.length
+              ? "No coding tool is connected yet."
+              : "Checking your coding tools…"}
+        </span>
+        <button type="button" onClick={() => navigate("providers")}>
+          Manage providers
+        </button>
       </div>
     </>
   );

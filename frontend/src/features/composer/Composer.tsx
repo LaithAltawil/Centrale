@@ -67,7 +67,7 @@ export default function Composer({
       <textarea
         aria-label="Objective"
         required
-        placeholder="Describe your objective…"
+        placeholder="Describe the result you want…"
         value={objective}
         onChange={(e) => {
           invalidatePreview();
@@ -85,7 +85,7 @@ export default function Composer({
             setMode("simple");
           }}
         >
-          Quick / Team
+          Use a team
         </button>
         <button
           type="button"
@@ -97,7 +97,7 @@ export default function Composer({
             setMode("dag");
           }}
         >
-          <GitFork /> Multi-Stage DAG
+          <GitFork /> Build a workflow
         </button>
       </div>
 
@@ -174,7 +174,7 @@ export default function Composer({
           aria-label="Workspace"
           readOnly={!!currentProject?.workspace}
           className="flex-1"
-          placeholder="Absolute Git repository path (optional)"
+          placeholder="Git repository folder (optional)"
           value={workspace}
           onChange={(e) => {
             invalidatePreview();
@@ -202,9 +202,9 @@ export default function Composer({
               assign(e.target.value);
             }}
           >
-            <option value="">Select agent or team</option>
-            {(["agents", "teams"] as const).map((k) => (
-              <optgroup key={k} label={k}>
+            <option value="">Choose a team or agent</option>
+            {(["teams", "agents"] as const).map((k) => (
+              <optgroup key={k} label={k === "teams" ? "Teams" : "Agents"}>
                 {state[k].filter(allowed).map((x) => (
                   <option key={x.id} value={x.id}>
                     {x.name}
@@ -220,14 +220,14 @@ export default function Composer({
             disabled={busy || !canPreview}
             data-testid="preview-run-btn"
           >
-            Preview run
+            Review plan
             <ArrowUpRight />
           </button>
         )}
       </div>
       <small>
-        Use trusted, nonsensitive repositories only. Native CLIs may read
-        outside the checkout.
+        Only use repositories you trust. Coding tools may read files outside
+        this folder.
       </small>
       {preview && (
         <RunPreview

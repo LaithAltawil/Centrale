@@ -1,8 +1,8 @@
 .projects-page {
-  --project-accent: var(--accent, #5146e5);
-  --project-ink: var(--ink, #202943);
-  --project-muted: var(--muted, #586781);
-  --project-line: var(--line, #dce2ee);
+  --project-accent: var(--accent);
+  --project-ink: var(--ink);
+  --project-muted: var(--muted);
+  --project-line: var(--line);
   color: var(--project-ink);
   display: flex;
   flex-direction: column;
@@ -36,16 +36,16 @@
   margin: 0;
 }
 .projects-eyebrow {
-  color: #5145b3;
+  color: var(--accent);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.09em;
 }
 .project-defaults {
-  border: 1px solid #dcdcf6;
+  border: 1px solid var(--line);
   border-radius: 15px;
-  background: linear-gradient(110deg, #f1efff, #f7f9ff);
+  background: var(--surface-alt);
   overflow: hidden;
 }
 .project-default-header {
@@ -80,8 +80,8 @@
   height: 42px;
   flex: none;
   border-radius: 11px;
-  background: #eeecff;
-  border: 1px solid #e0ddff;
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
   color: var(--project-accent);
 }
 .project-icon svg {
@@ -92,7 +92,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  background: white;
+  background: var(--surface);
   padding: 20px;
   border-top: 1px solid var(--project-line);
 }
@@ -111,7 +111,7 @@
   padding: 0 12px;
   border: 1px solid var(--project-line);
   border-radius: 10px;
-  background: white;
+  background: var(--surface);
   color: var(--project-muted);
 }
 .project-search input[type="search"] {
@@ -121,7 +121,7 @@
   width: 100%;
 }
 .project-search:focus-within {
-  outline: 2px solid #8178ee;
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .project-search input:focus {
@@ -218,9 +218,9 @@
   margin-top: 8px;
 }
 .project-chip {
-  border: 1px solid #dedaff;
-  background: #f1efff;
-  color: #4539ad;
+  border: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--accent);
   padding: 3px 8px;
   border-radius: 20px;
   font-size: 12px;
@@ -234,7 +234,7 @@
   border: 1px solid var(--project-line);
   border-radius: 12px;
   padding: 9px;
-  background: #f7f8fc;
+  background: var(--surface-alt);
 }
 .project-options {
   max-height: 190px;
@@ -254,8 +254,8 @@
 }
 .project-options button:hover,
 .project-options button.chosen {
-  background: #eae7ff;
-  color: #4034a9;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .project-options small {
   font-size: 11px;

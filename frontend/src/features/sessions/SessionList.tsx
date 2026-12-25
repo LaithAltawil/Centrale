@@ -3,6 +3,7 @@ import { ChevronRight, Search, Trash2 } from "lucide-react";
 import { confirmDialog } from "../../api/desktop";
 import type { Run } from "../../api/types";
 import StatusBadge from "../../ui/StatusBadge";
+import { statusLabel } from "../../ui/status";
 import { EmptyState } from "../../ui/States";
 
 const ACTIVE_RUN_STATUSES = new Set(["queued", "running"]);
@@ -57,7 +58,7 @@ export default function SessionList({
   return (
     <article>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2>{limit ? "Recent sessions" : "All sessions"}</h2>
+        <h2>{limit ? "Recent runs" : "All runs"}</h2>
         {limit && (
           <button onClick={onViewAll}>
             View all
@@ -71,14 +72,14 @@ export default function SessionList({
             <Search />
             <input
               type="search"
-              aria-label="Search sessions"
-              placeholder="Search sessions…"
+              aria-label="Search runs"
+              placeholder="Search runs…"
               value={sessionQuery}
               onChange={(e) => setSessionQuery(e.target.value)}
             />
           </div>
           <select
-            aria-label="Filter sessions by status"
+            aria-label="Filter runs by status"
             value={sessionStatus}
             onChange={(e) => setSessionStatus(e.target.value)}
           >
@@ -96,7 +97,7 @@ export default function SessionList({
               "blocked",
             ].map((st) => (
               <option key={st} value={st}>
-                {st}
+                {statusLabel(st)}
               </option>
             ))}
           </select>
@@ -119,10 +120,10 @@ export default function SessionList({
       {!shown.length && (
         <EmptyState>
           {sessionQuery || sessionStatus
-            ? "No sessions match the current filter."
+            ? "No runs match this filter."
             : offset
-              ? "No older sessions."
-              : "Your first session will appear here."}
+              ? "No older runs."
+              : "Your first run will appear here."}
         </EmptyState>
       )}
       {shown.map((r) => (
@@ -142,15 +143,15 @@ export default function SessionList({
           {!limit && !ACTIVE_RUN_STATUSES.has(r.status) && (
             <button
               type="button"
-              title="Delete session"
-              aria-label={`Delete session ${r.objective}`}
+              title="Delete run"
+              aria-label={`Delete run ${r.objective}`}
               disabled={busy}
               onClick={() => {
                 void (async () => {
                   if (
                     await confirmDialog(
-                      "Permanently delete this session and its traces?",
-                      "Delete session",
+                      "Permanently delete this run and its activity log?",
+                      "Delete run",
                     )
                   ) {
                     await onDelete(r.id);
