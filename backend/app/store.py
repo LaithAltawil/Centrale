@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 
 from .registry import clean, schemas, seeds, upgrade_role
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 
 
 def now():
@@ -26,7 +26,8 @@ _USAGE_COLS = (
     f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN COALESCE(input_tokens, 0) ELSE 0 END), 0), "
     f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN COALESCE(output_tokens, 0) ELSE 0 END), 0), "
     f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN {_TOTAL_COL_EXPR} ELSE 0 END), 0), "
-    "COALESCE(SUM(CASE WHEN source = 'estimated' THEN 1 ELSE 0 END), 0)"
+    "COALESCE(SUM(CASE WHEN source = 'estimated' THEN 1 ELSE 0 END), 0), "
+    "COALESCE(SUM(CASE WHEN source = 'measured' THEN cached_tokens ELSE 0 END), 0)"
 )
 
 
@@ -65,12 +66,14 @@ def _usage_row(row):
         eo,
         et,
         ec,
+        cached,
     ) = row
     return {
         "measured_input_tokens": mi,
         "measured_output_tokens": mo,
         "measured_tokens": mt,
         "measured_entries": mc,
+        "measured_cached_tokens": cached,
         "estimated_input_tokens": ei,
         "estimated_output_tokens": eo,
         "estimated_tokens": et,
@@ -166,6 +169,11 @@ class Store:
                     "PRIMARY KEY(run_id, task_id))"
                 )
                 sql("PRAGMA user_version=3")
+            if sql("PRAGMA user_version").scalar() == 3:
+                columns = [r[1] for r in sql("PRAGMA table_info(ledger)")]
+                if "cached_tokens" not in columns:
+                    sql("ALTER TABLE ledger ADD COLUMN cached_tokens INTEGER")
+                sql("PRAGMA user_version=4")
             interrupted = list(
                 sql(
                     "SELECT id FROM summaries WHERE status IN ('running','queued')"
@@ -309,18 +317,21 @@ class Store:
         output_tokens: int | None,
         total_tokens: int | None,
         source: str,
+        cached_tokens: int | None = None,
     ) -> None:
         if not isinstance(source, str) or not source.strip():
             raise ValueError("source must be a non-empty string")
         _check_tokens("input_tokens", input_tokens)
         _check_tokens("output_tokens", output_tokens)
         _check_tokens("total_tokens", total_tokens)
+        _check_tokens("cached_tokens", cached_tokens)
         with self.engine.begin() as c:
             c.exec_driver_sql(
                 "INSERT INTO ledger("
                 "run_id, project_id, task_id, provider, model, role, "
-                "input_tokens, output_tokens, total_tokens, source, created"
-                ") VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "input_tokens, output_tokens, total_tokens, source, created, "
+                "cached_tokens"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
                     project_id,
@@ -333,6 +344,7 @@ class Store:
                     total_tokens,
                     source,
                     now(),
+                    cached_tokens,
                 ),
             )
 
@@ -373,7 +385,7 @@ class Store:
                 f"WHERE {where} GROUP BY day ORDER BY day",
                 args,
             ).fetchall()
-        mi, mo, mt, mc, ei, eo, et, ec = totals
+        mi, mo, mt, mc, ei, eo, et, ec, cached = totals
         return {
             "days": days,
             "since": cutoff,
@@ -382,6 +394,7 @@ class Store:
                 "output_tokens": mo,
                 "total_tokens": mt,
                 "entries": mc,
+                "cached_tokens": cached,
             },
             "estimated": {
                 "input_tokens": ei,

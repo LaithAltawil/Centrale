@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","tools":["Read","Glob","Grep","Bash"],"mcp_servers":[],"permissionMode":"dontAsk","apiKeySource":"ANTHROPIC_API_KEY"}
+{"type":"result","subtype":"success","is_error":false,"result":"must not be accepted"}

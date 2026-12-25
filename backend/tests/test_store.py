@@ -137,12 +137,12 @@ def _schema_info(path):
     return version, tables, indexes
 
 
-def test_v0_and_v1_and_v2_migrations_upgrade_to_v3(tmp_path):
+def test_v0_and_v1_and_v2_migrations_upgrade_to_v4(tmp_path):
     fresh = tmp_path / "fresh.db"
     store = Store(fresh)
     store.engine.dispose()
     version, tables, indexes = _schema_info(fresh)
-    assert version == 3
+    assert version == 4
     assert {"records", "events", "summaries", "ledger", "task_traces", "checkpoints"} <= tables
     assert {
         "ledger_created",
@@ -159,7 +159,7 @@ def test_v0_and_v1_and_v2_migrations_upgrade_to_v3(tmp_path):
     assert v1_store.recent()[0]["id"] == "legacy-run"
     v1_store.engine.dispose()
     version, tables, indexes = _schema_info(v1_path)
-    assert version == 3
+    assert version == 4
     assert {"ledger", "task_traces", "checkpoints"} <= tables
 
     v2_path = tmp_path / "v2.db"
@@ -196,7 +196,7 @@ def test_v0_and_v1_and_v2_migrations_upgrade_to_v3(tmp_path):
     assert v2_store.recent()[0]["id"] == "r2"
     v2_store.engine.dispose()
     version, tables, indexes = _schema_info(v2_path)
-    assert version == 3
+    assert version == 4
     assert {"ledger", "task_traces", "checkpoints"} <= tables
     assert {"ledger_created", "ledger_project", "ledger_provider", "trace_run_task"} <= indexes
 
@@ -302,6 +302,7 @@ def test_ledger_and_usage_summary_strictly_separate_measured_and_estimated(tmp_p
         "output_tokens": 75,
         "total_tokens": 225,
         "entries": 3,
+        "cached_tokens": 0,
     }
     assert summary["estimated"] == {
         "input_tokens": 0,

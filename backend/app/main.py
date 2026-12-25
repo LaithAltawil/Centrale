@@ -464,6 +464,7 @@ def create_app(path=None):
         }
         task_artifacts: dict[str, dict] = {}
         ledger_recorded: set[str] = set()
+        task_usage: dict[str, dict] = {}
 
         def record_trace(task_id: str, kind: str, body: dict) -> dict:
             trace_row = db.append_trace(run_id, task_id, kind, body)
@@ -549,6 +550,8 @@ def create_app(path=None):
                 tokens = merged.get("tokens")
                 if source is not None and not (source is None and (tokens or 0) == 0):
                     ledger_recorded.add(key)
+                    # The split belongs to one measured attempt; estimates have none.
+                    split = task_usage.get(key, {}) if source == "measured" else {}
                     db.record_ledger(
                         run_id=run_id,
                         project_id=run.get("project", ""),
@@ -556,8 +559,9 @@ def create_app(path=None):
                         provider=task["provider"],
                         model=task.get("model", ""),
                         role=task.get("profile", ""),
-                        input_tokens=None,
-                        output_tokens=None,
+                        input_tokens=split.get("input_tokens"),
+                        output_tokens=split.get("output_tokens"),
+                        cached_tokens=split.get("cached_tokens"),
                         total_tokens=tokens,
                         source=source,
                     )
@@ -584,6 +588,7 @@ def create_app(path=None):
 
             # Drop what an earlier attempt produced.
             task_artifacts.pop(task_id, None)
+            task_usage.pop(task_id, None)
             row = next(x for x in run["tasks"] if x["id"] == task_id)
             for stale in ("patch", "files", "secret_hits", "verifiers"):
                 row.pop(stale, None)
@@ -611,6 +616,10 @@ def create_app(path=None):
                     t["reasoning"],
                     mode=mode,
                 )
+                task_usage[task_id] = {
+                    k: result.get(k)
+                    for k in ("input_tokens", "output_tokens", "cached_tokens")
+                }
                 if mode == "workspace-write" and run.get("workspace"):
                     try:
                         diff = await workspace.capture_diff(

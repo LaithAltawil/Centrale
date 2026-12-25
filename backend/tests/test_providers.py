@@ -59,7 +59,12 @@ def test_execute(monkeypatch, tmp_path, provider):
     else:
         assert "read-only" in argv and "never" in argv and data == prompt.encode()
         assert "shell_tool" in argv
-    assert result == {"text": "Hello [redacted]", "tokens": 10}
+    split = (
+        {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 2}
+        if provider == "codex"
+        else {}
+    )
+    assert result == {"text": "Hello [redacted]", "tokens": 10, **split}
     assert any(
         ev["kind"] == "message" and ev["text"] == "Hello [redacted]" for ev in emitted
     )
@@ -77,10 +82,10 @@ def test_capabilities_matrix():
         "measured_usage",
     }
     assert set(p.CAPABILITIES.keys()) == {"codex", "agy", "deepcode", "claude"}
-    for provider in ("codex", "agy"):
+    for provider in ("codex", "agy", "claude"):
         assert set(p.CAPABILITIES[provider].keys()) == keys
         assert all(p.CAPABILITIES[provider].values())
-    for provider in ("deepcode", "claude"):
+    for provider in ("deepcode",):
         assert set(p.CAPABILITIES[provider].keys()) == keys
         assert not any(p.CAPABILITIES[provider].values())
 
@@ -88,7 +93,7 @@ def test_capabilities_matrix():
 @pytest.mark.parametrize(
     "name,model,mode",
     [
-        ("claude", "", "read-only"),
+        ("gemini", "", "read-only"),
         ("deepcode", "", "read-only"),
         ("codex", "-h", "read-only"),
         ("codex", "model", "full-access"),
@@ -252,7 +257,12 @@ def test_streaming_incremental_events(monkeypatch, tmp_path):
 
     result = asyncio.run(p.execute("codex", "", "hi", tmp_path, emit))
     finished = time.monotonic()
-    assert result == {"text": "done", "tokens": 5}
+    assert result == {
+        "text": "done",
+        "tokens": 5,
+        "input_tokens": 2,
+        "output_tokens": 3,
+    }
     kinds = [ev["kind"] for _, ev in events]
     assert "progress" in kinds and "tool_call" in kinds and "message" in kinds
     assert finished - events[0][0] >= 0.35
@@ -364,6 +374,7 @@ def test_invalid_and_missing_usage():
 
 def test_probe_codex_ttl_cache(monkeypatch):
     p.invalidate_probe_cache()
+    monkeypatch.setenv("CENTRALE_ALLOW_SUBSCRIPTION_CLI", "codex")
     now_clock = [100.0]
     monkeypatch.setattr(p.time, "monotonic", lambda: now_clock[0])
     monkeypatch.setattr(p, "_binary", lambda name: ["codex"] if name == "codex" else None)
