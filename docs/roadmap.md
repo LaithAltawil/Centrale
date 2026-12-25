@@ -22,6 +22,27 @@ Good engineering habits are usually given to agents as instructions, which an ag
 | Show the disclaimer during setup | It is only at the bottom of the Providers page | It appears in the first-run guide |
 | Test the installers on clean computers | They build, but nobody has installed one | Install, run, upgrade and uninstall pass on Windows 11 and Ubuntu |
 
+## Catch up: level with similar tools
+
+Compared on 2026-12-26 with the public READMEs of [Orca](https://github.com/stablyai/orca), [T3 Code](https://github.com/pingdotgg/t3code), [Archon](https://github.com/coleam00/Archon) and [cezar](https://github.com/open-mercato/cezar). We read what they say they do; we did not test them.
+
+**Already level:** several providers, parallel steps on private copies, live output, approvals, checks that decide whether a step passes, retries that see the last error, resume, remaining allowance, and a visual workflow builder.
+
+In this order:
+
+| Gap | What we have now | Done when |
+| --- | --- | --- |
+| **Something to download** | Installers that build but are not published | A beta for Windows and Linux is on the releases page |
+| **Quick mode** | Teams, with a plan to review | One agent plus your checks is the default for a small job. Standard adds a reviewer, Full a whole team, and the plan says why each agent is there |
+| **Follow up on a result** | Notes to a step that is still active | On a finished run, comment on the result or on exact changed lines, and an agent continues from that change |
+| **Fix loop after a review** | Only a failed step or check is retried | A rejected review goes back to the writer with the exact problem, for a limited number of rounds and within the budget |
+| **Issue to draft pull request** | Export to a local branch | Start from a GitHub issue and finish with a draft. Uses your own GitHub CLI and asks before anything leaves your computer |
+| **Workflows as files** | Stored in the local database | Teams and workflows live in a `.centrale` folder. A file from someone else cannot grant itself permissions or run a check until you approve it |
+| **Command line** | None | `centrale run` works in a terminal or in CI, and the run appears in the app |
+| **macOS** | None | Signed build. Needs a paid Apple developer account and a Mac to test on |
+
+**Left to others for now:** phone apps, cloud servers, a built-in editor or browser, chat bots, Jira and Linear, schedules, and merging without a person.
+
 ## 1.1: Prove it
 
 | Feature | What you get | Done when |
@@ -29,9 +50,7 @@ Good engineering habits are usually given to agents as instructions, which an ag
 | **Before-and-after proof** | For a bug fix, one step writes a test. Centrale runs it on the original code, where it must fail, and again after the fix, where it must pass | Both results come from Centrale's own check, never from what an agent says |
 | **Locked tests** | The writer cannot change the tests that judge its work. It can stop and report that a test looks wrong | Any change to a locked file fails the step, including deleting or renaming it |
 | **Proven findings** | A reviewer attaches a test that shows the problem. Centrale runs it and marks the finding proven or unproven | Proven findings go back to the writer. Unproven ones are shown but block nothing |
-| **Fix loop** | The writer gets the exact failure and tries again | Stops after a set number of rounds or when the budget runs out |
 | **Proof report** | One page with the goal, changes, check results, findings, approvals and tokens used, exported with the branch | Readable without Centrale, usable as a pull request description, and scanned for secrets |
-| **Quick, Standard and Full** | Small jobs use one agent. More agents only when the work splits or the risk is high | The plan says why each agent is there |
 
 Why: [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT) sets out these habits as skills, and it inspired this section. [ImpossibleBench](https://arxiv.org/abs/2510.20270) shows that agents do exploit tests. Google found that extra agents [made strictly sequential tasks 39 to 70% worse](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/).
 
@@ -39,20 +58,17 @@ Why: [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT)
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
-| **Arena** | Two or three tools attempt the same task. Your checks rule out failures first, then you compare changes, tokens and time | All start from the same commit with the same checks. An optional AI judge does not see which tool wrote what |
+| **Arena** | cezar can already run a task two or three times and compare the changes. Here your checks and proof help decide. Two or three tools attempt the same task. Your checks rule out failures first, then you compare changes, tokens and time | All start from the same commit with the same checks. An optional AI judge does not see which tool wrote what |
 | **Take the best parts** | Start from the winner and bring in chosen parts of the others | The combined change passes all checks again |
 | **Your own scoreboard** | Which tool, model and writer-reviewer pair works best on your repository | Shows the number of runs and never ranks on too few |
 | **Replay** | Repeat past tasks with a new model or skill to see if it really helps | Same commit, same checks, several attempts |
 
 Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude reviewing Codex drafts raised the pass rate from 71.6% to 89.7%, while Codex reviewing Claude drafts lowered it from 91.4% to 82.8%. It used older models on puzzle tasks, so people should be able to measure their own.
 
-## 1.3: Easy to adopt and extend
+## 1.3: Easy to extend
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
-| **Command line** | `centrale run` in a terminal or in CI, using the same engine | A run started there appears in the app |
-| **Workflows as files** | Teams and workflows in a `.centrale` folder, shared and reviewed like code | A file from someone else cannot grant itself permissions or run a check until you approve it |
-| **Issue to draft pull request** | Start from a GitHub issue and finish with a draft that includes the proof report | Uses your own GitHub CLI and asks before anything leaves your computer |
 | **Provider kit** | A documented adapter interface with a ready-made set of restriction tests | A new provider can be added without touching the engine |
 | **Lessons inbox** | After repeated failures, Centrale suggests a check or a short rule | You approve each one. Checks are preferred, because [long context files](https://arxiv.org/abs/2602.11988) add cost without generally helping |
 | **Spec import** | Use goals and acceptance criteria from Spec Kit, OpenSpec or Kiro files | Each criterion is linked to a check or marked "needs a person" |
@@ -75,11 +91,10 @@ Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude r
 - **OpenCode 2.** Support the new version once its renamed permission settings pass the same restriction tests.
 - **Run statistics.** Success rate, time and cost by role and model, from your own history.
 - **Project scan.** Suggested checks from files such as `package.json` and `pyproject.toml`, always for you to approve.
-- **Partial export and follow-up runs.** Export chosen files after checking them again, or continue from a finished run.
+- **Partial export.** Export chosen files after checking them again.
 - **Approve from your phone.** Popular in similar tools, but it needs a secure connection design first.
 - **Codex limits.** Only if OpenAI confirms the ChatGPT login route.
 - **Automatic updates.** Needs signed releases first.
-- **macOS.** Needs a paid Apple developer account and a Mac to test on.
 
 ## Not planned
 
@@ -97,4 +112,9 @@ Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude r
 
 ## Order
 
-Beta fixes, then **before-and-after proof**, **locked tests** and the **proof report**. Those three make the demo. Next come the fix loop and proven findings, then the arena. Container isolation starts as an experiment on `lab/engine`.
+1. **Beta fixes**, then publish the beta.
+2. **Catch up**, in the order of that table. macOS waits for the account and a Mac.
+3. **Before-and-after proof**, **locked tests** and the **proof report**. Those three make the demo.
+4. **Proven findings**, then the arena.
+
+Container isolation starts as an experiment on `lab/engine`.
