@@ -1,4 +1,5 @@
-# PyInstaller spec for the Centrale backend sidecar executable.
+# PyInstaller spec for the Centrale backend sidecar folder.
+import os
 import sys
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 DESKTOP_DIR = Path(SPECPATH).resolve()
 ROOT_DIR = DESKTOP_DIR.parent
 BACKEND_DIR = ROOT_DIR / "backend"
-FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+FRONTEND_DIST = Path(os.environ.get("CENTRALE_FRONTEND_DIST") or ROOT_DIR / "frontend" / "dist")
 
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
@@ -51,23 +52,31 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
+# onedir: a single process to supervise (onefile adds a bootloader parent).
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="centrale-backend",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    upx_exclude=[],
-    runtime_tmpdir=None,
-    console=sys.platform != "win32",
+    # A console program so the stdio pipes always work; the shell hides the window.
+    console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="centrale-backend",
 )

@@ -1,20 +1,37 @@
 # Installation
 
-Centrale v1.0 can be installed either as a **native Windows x64 desktop app** (recommended for end users) or built from source for development.
+Centrale can be installed as a native desktop app (Windows x64 or Linux x64) or run from source.
 
-## End-user setup (Windows x64 installer)
+## Desktop app
 
-Download either installer from the Centrale release:
+Download from the Centrale release page and verify the file against `SHA256SUMS`.
 
-- **MSI installer** (`Centrale_1.0.0_x64_en-US.msi`)
-- **NSIS installer** (`Centrale_1.0.0_x64-setup.exe`)
+**Requirements:** Git and at least one supported provider CLI, installed and signed in (see
+[providers.md](providers.md)). Python and Node.js are bundled or not needed.
 
-Run the installer and launch **Centrale** from the Start menu or desktop shortcut.
+### Windows
 
-- **No prerequisites required:** Python, Node.js, Git hooks, and a separate browser are **not** needed to run the app UI. (Git is only required when pointing a project at a local repository workspace.)
-- **Bundled runtime:** The installer packages the Tauri v2 shell, the compiled React UI, and the PyInstaller `centrale-backend` sidecar binary.
-- **Data location:** Configuration, SQLite database, traces, checkpoints and ledger records live under `%LOCALAPPDATA%\Centrale\data.db` by default.
-- **System tray:** Closing or hiding the window can leave the app accessible from the system tray (Show / Hide / Quit). Quitting terminates the bundled backend sidecar cleanly.
+Run `Centrale_<version>_x64-setup.exe`. Windows 10/11 with the WebView2 runtime (preinstalled
+on current systems). Unsigned builds trigger a SmartScreen warning.
+
+### Linux (x64, Ubuntu 22.04 or newer and comparable)
+
+- **Debian/Ubuntu:** `sudo apt install ./Centrale_<version>_amd64.deb` pulls in WebKitGTK 4.1,
+  GTK 3 and the AppIndicator library.
+- **AppImage:** `chmod +x Centrale_<version>_amd64.AppImage`, then run it. Ubuntu needs
+  `libfuse2` (`libfuse2t64` on 24.04).
+- **Tray:** stock GNOME shows tray icons only with an AppIndicator extension. Without a tray,
+  closing the window quits Centrale.
+
+### Data, logs and lifecycle
+
+| | Windows | Linux |
+| --- | --- | --- |
+| Database (`data.db`) and runtimes | `%LOCALAPPDATA%\dev.centrale.desktop` | `~/.local/share/dev.centrale.desktop` (or under `$XDG_DATA_HOME`) |
+| Logs | `logs` inside that folder | `logs` inside that folder |
+
+With a tray, closing the window hides it and runs continue; choose **Quit** to stop. The tray
+menu also has **Open logs folder**. Uninstalling does not necessarily delete the data folder.
 
 ## Developer setup
 
@@ -48,24 +65,10 @@ npm run typecheck
 npm run build
 ```
 
-### 3. Build the Python sidecar
+### 3. Build the desktop app
 
-From the repository root, run the PyInstaller packaging script:
-
-```powershell
-.\desktop\build-sidecar.ps1
-```
-
-This builds `centrale-backend.exe` using `desktop\centrale-backend.spec` and copies it to `desktop\src-tauri\binaries\centrale-backend-x86_64-pc-windows-msvc.exe` for Tauri bundling. Pass `-TargetTriple` if packaging for another target triple.
-
-### 4. Run or package the Tauri desktop app
-
-To build the production Windows installers (`.msi` and NSIS `.exe`):
-
-```powershell
-cd desktop\src-tauri
-cargo tauri build
-```
+See [desktop/README.md](../desktop/README.md): build the backend folder with
+`desktop\build-sidecar.ps1` (Linux: `desktop/build-sidecar.sh`), then run the Tauri build.
 
 For fast local iteration against a live backend and Vite dev server, start the backend manually and launch Tauri with `CENTRALE_DEV_BACKEND=1`:
 
@@ -82,19 +85,20 @@ npm run dev
 # Terminal 3: Tauri shell attached to dev backend
 cd desktop\src-tauri
 $env:CENTRALE_DEV_BACKEND = "1"
-cargo tauri dev
+cargo run
 ```
 
-### Legacy browser / script launcher
+### Run in a browser
 
-If you prefer running the FastAPI server without the native Tauri shell, `./start.ps1` (Windows) or `bash start.sh` (Ubuntu) prepares `.venv`, builds `frontend/dist`, and serves the UI at [http://127.0.0.1:8000](http://127.0.0.1:8000). See [desktop/README.md](../desktop/README.md) for the legacy app-mode launcher details.
+`./start.ps1` (Windows) or `bash start.sh` (Ubuntu) prepares `.venv`, builds `frontend/dist` and
+serves the UI at [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
 ## Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CENTRALE_DATA_DIR` | `%LOCALAPPDATA%\Centrale` (Windows) / `$XDG_DATA_HOME/Centrale` (POSIX) | Per-user directory for sidecar runtime data. When `CENTRALE_DB` is unset, the database resolves to `<CENTRALE_DATA_DIR>\data.db`. |
+| `CENTRALE_DATA_DIR` | Unset when run from source | Per-user directory for backend data; the desktop app sets it to the folder above. When `CENTRALE_DB` is unset, the database resolves to `<CENTRALE_DATA_DIR>\data.db`. |
 | `CENTRALE_DB` | `<CENTRALE_DATA_DIR>\data.db` or `.centrale\data.db` | Explicit path override for the SQLite database file. Takes precedence over `CENTRALE_DATA_DIR`. |
 | `CENTRALE_TOKEN` | Generated per launch by Tauri (64-char hex) | Shared bearer token required on all `/api/*` requests (except `GET /api/health`) via the `X-Centrale-Token` header and on `/ws` via `?token=`. When unset in standalone dev mode, token auth is disabled. |
 | `CENTRALE_DEV_BACKEND` | Unset | Set to `1` when running the Tauri shell to skip spawning the bundled PyInstaller sidecar and connect directly to an already-running backend on `CENTRALE_PORT` (default `8000`). |
-| `CENTRALE_PORT` | Ephemeral (`0`) in production / `8000` in dev | Loopback TCP port for the backend sidecar or dev server attachment. |
+| `CENTRALE_PORT` | `0` (set by the desktop app) / `8000` otherwise | Loopback TCP port for the backend sidecar or dev server attachment. |

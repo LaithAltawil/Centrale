@@ -11,5 +11,5 @@ coverage/
 *.db*
 desktop/build/
 desktop/src-tauri/target/
-desktop/src-tauri/binaries/*.exe
-desktop/src-tauri/binaries/centrale-backend-*
+desktop/src-tauri/binaries/*
+!desktop/src-tauri/binaries/.gitkeep

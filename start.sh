@@ -10,6 +10,5 @@ fi
 .venv/bin/python -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' || { echo 'The existing .venv requires Python 3.12+' >&2; exit 1; }
 .venv/bin/python -m pip install -r backend/requirements.txt
 (cd frontend && npm ci && npm run build)
-if [[ "${1:-}" == "--desktop" ]]; then exec bash "$root/desktop.sh"; fi
 cd backend
 exec "$root/.venv/bin/python" -m uvicorn app.main:app --host 127.0.0.1 --port 8000

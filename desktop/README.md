@@ -1,63 +1,57 @@
 # Centrale Desktop (Tauri v2)
 
-Centrale ships a native Windows x64 desktop application built with **Tauri v2** (Rust shell + WebView2) and a bundled Python backend sidecar packaged with PyInstaller.
+Native desktop shell for Windows x64 and Linux x64 with a bundled Python backend built by
+PyInstaller as a folder (`onedir`) and shipped through Tauri `bundle.resources`.
 
-## Architecture & Runtime Contracts
+## Runtime contract
 
-- **Loopback binding:** The backend sidecar (`centrale-backend`) binds strictly to `127.0.0.1` on an ephemeral port selected by the Tauri shell (`CENTRALE_PORT`).
-- **Per-user data directory:** The shell passes `app_local_data_dir()` as `CENTRALE_DATA_DIR` (e.g., `%LOCALAPPDATA%\Centrale` on Windows, `$XDG_DATA_HOME/Centrale` on Linux) and creates it if missing. `desktop/backend_entry.py` sets `CENTRALE_DB` to `<CENTRALE_DATA_DIR>/data.db` when unset.
-- **Launch token:** Each launch generates a fresh 32-byte random hex token (`CENTRALE_TOKEN`) via `OsRng`. The frontend retrieves `{ baseUrl, wsUrl, token }` over Tauri IPC using `invoke("get_backend_config")` when `"__TAURI_INTERNALS__" in window`.
-- **Health check & lifecycle:**
-  - The shell spawns `centrale-backend` directly via `std::process::Command` (no frontend shell permissions; `CREATE_NO_WINDOW` on Windows).
-  - It polls `GET http://127.0.0.1:<port>/api/health` over a raw loopback TCP socket for up to 20 seconds until HTTP `200` is returned.
-  - A single-instance guard focuses the existing window on relaunch.
-  - A system tray icon provides **Show**, **Hide**, and **Quit** menu items.
-  - Exiting the app terminates the sidecar process cleanly.
-- **Capabilities:** `src-tauri/capabilities/default.json` grants only `core:default`, `dialog:default`, and `notification:default` to the `main` window.
+- **Port:** the shell starts the backend with `CENTRALE_PORT=0`. The backend binds `127.0.0.1`
+  and reports the port on its stdout pipe, so there is no choose-then-bind race, and the shell
+  never points the token at a server its own child did not open.
+- **Token:** 32 random bytes per backend start. The frontend calls `get_backend_config`, which
+  waits until the backend is healthy. The health probe sends no token.
+- **Startup:** the window is hidden until `GET /api/health` returns 200 (60 s limit). On failure
+  a native dialog shows the reason and the log folder.
+- **Crash:** a dialog offers Restart or Quit. Restart reloads the window with a new port and token.
+- **Stop:** the shell closes the backend's stdin (watched only when `CENTRALE_STDIN_SHUTDOWN=1`),
+  uvicorn drains for 4 s and runs the FastAPI lifespan shutdown. After 8 s the tree is killed.
+- **Shell crash:** on Windows the `KILL_ON_JOB_CLOSE` job kills the tree at once. On Linux the
+  backend gets stdin EOF and `SIGTERM` (parent-death signal), with a 15 s forced exit.
+- **Window:** closing hides to the tray (one-time notification); **Quit** in the tray exits. On
+  Linux without a StatusNotifier host, closing quits.
+- **Data:** `%LOCALAPPDATA%\dev.centrale.desktop` or `~/.local/share/dev.centrale.desktop`.
+- **Logs:** `logs/shell.log` and `logs/backend.log` in the data folder, 1 MiB each with three
+  old files. The token is redacted; backend log records omit arguments and exception text.
+- **Links:** `https` links with `target="_blank"` open in the system browser (opener plugin).
 
-## Files
+## Build
 
-- `backend_entry.py` — PyInstaller-friendly backend entrypoint supporting `sys._MEIPASS`, `CENTRALE_PORT`, `CENTRALE_DATA_DIR`, and `CENTRALE_TOKEN`, emitting a JSON readiness line once Uvicorn starts.
-- `src-tauri/` — Tauri v2 Rust crate, configuration (`tauri.conf.json`), capabilities, icons, and `binaries/.gitkeep`.
-
-## Development Mode
-
-Run the backend and frontend locally, then launch the Tauri shell with `CENTRALE_DEV_BACKEND=1` so it skips spawning the sidecar and connects to `http://127.0.0.1:8000` (override port with `CENTRALE_PORT`, token with `CENTRALE_TOKEN`):
+Needs Python 3.12, Node 22.14+, Rust, and `backend/requirements-runtime.txt` plus
+`desktop/requirements-build.txt` installed in `.venv` (or point `CENTRALE_PYTHON` elsewhere).
 
 ```powershell
-# Terminal 1: backend
-cd backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-
-# Terminal 2: frontend dev server
-cd frontend
-npm run dev
-
-# Terminal 3: Tauri shell
-$env:CENTRALE_DEV_BACKEND = "1"
+cd frontend; npm ci; npm run build; cd ..
+.\desktop\build-sidecar.ps1                 # Linux: bash desktop/build-sidecar.sh
+python desktop\smoke_sidecar.py
 cd desktop\src-tauri
-cargo run
+npx @tauri-apps/cli@2.13.1 build --bundles nsis   # Linux: NO_STRIP=true ... --bundles deb,appimage
 ```
 
-## Packaging & Sidecar Binary
+`cargo check`, `cargo test` and the build all need `src-tauri/binaries/centrale-backend/` and
+`frontend/dist` to exist. Set `CENTRALE_TEST_SIDECAR` to the backend executable to include the
+lifecycle test. With the MinGW Rust toolchain, add `src-tauri/target/debug` to `PATH` before
+`cargo test` so `WebView2Loader.dll` is found.
 
-`tauri.conf.json` declares `bundle.externalBin: ["binaries/centrale-backend"]`. Populate the target-triple binary before running `cargo tauri build` or `cargo check`:
+Ubuntu 22.04 or newer build packages: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+librsvg2-dev libxdo-dev libssl-dev patchelf file`.
 
-- Windows x64: `desktop/src-tauri/binaries/centrale-backend-x86_64-pc-windows-msvc.exe`
-
-Run the project's PyInstaller sidecar build script (`build-sidecar.ps1`) to build `backend_entry.py` into that path, then build the MSI/NSIS installers from `desktop/src-tauri` using the Tauri CLI.
-
-Note: `binaries/.gitkeep` is committed as a placeholder; compiled sidecar binaries are not checked into Git.
-
-## Icons
-
-- `src-tauri/icons/icon.png` — copied from `frontend/public/centrale.png` (256x256 RGBA).
-- `src-tauri/icons/icon.ico` — multi-resolution ICO (16, 24, 32, 48, 64, 128, 256) generated from `frontend/public/centrale.png`.
-
-## Legacy Browser-App Launcher
-
-The legacy browser app-mode launcher (`launcher.py`, `desktop.cmd`, `desktop.sh`, `install-shortcut.ps1`) remains available as a fallback when running against an existing `.venv` and Edge/Chrome/Chromium without Tauri. Run its unit tests from the repository root with:
+## Development mode
 
 ```powershell
-.venv\Scripts\python.exe -m unittest discover -s desktop
+# Terminal 1
+cd backend; ..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# Terminal 2
+cd frontend; npm run dev
+# Terminal 3
+$env:CENTRALE_DEV_BACKEND = "1"; cd desktop\src-tauri; cargo run
 ```

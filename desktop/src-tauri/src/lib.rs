@@ -1,8 +1,9 @@
-use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+mod backend;
+mod logging;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -11,15 +12,16 @@ use rand::RngCore;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+use backend::Backend;
+use logging::RotatingLog;
 
 const DEFAULT_DEV_PORT: u16 = 8000;
-const HEALTH_TIMEOUT: Duration = Duration::from_secs(20);
-const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(100);
-const HEALTH_IO_TIMEOUT: Duration = Duration::from_millis(500);
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const MONITOR_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -29,25 +31,57 @@ pub struct BackendConfig {
     pub token: String,
 }
 
-struct BackendState {
-    config: BackendConfig,
-    child: Mutex<Option<Child>>,
+#[derive(Default)]
+struct Shared {
+    /// `None` while the backend is starting or restarting.
+    config: Mutex<Option<BackendConfig>>,
+    ready: Condvar,
+    backend: Mutex<Option<Backend>>,
+    stopping: AtomicBool,
+    stop_lock: Mutex<()>,
+    tray: AtomicBool,
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    fn publish(&self, config: Option<BackendConfig>) {
+        *lock(&self.config) = config;
+        self.ready.notify_all();
+    }
+
+    /// Stop the backend. Later callers block until the first one has finished.
+    fn stop(&self) {
+        let _guard = lock(&self.stop_lock);
+        self.stopping.store(true, Ordering::SeqCst);
+        let backend = lock(&self.backend).take();
+        if let Some(backend) = backend {
+            backend.shutdown(backend::SHUTDOWN_TIMEOUT);
+        }
+    }
+}
+
+/// Waits for the backend, so the frontend may call this as soon as it loads.
 #[tauri::command]
-fn get_backend_config(state: State<'_, BackendState>) -> BackendConfig {
-    state.config.clone()
+async fn get_backend_config(state: State<'_, Arc<Shared>>) -> Result<BackendConfig, String> {
+    let shared = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (config, _) = shared
+            .ready
+            .wait_timeout_while(lock(&shared.config), backend::STARTUP_TIMEOUT, |c| c.is_none())
+            .unwrap_or_else(|e| e.into_inner());
+        config.clone().ok_or_else(|| "The backend is not available".to_string())
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 pub fn generate_token() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub fn build_backend_config(port: u16, token: String) -> BackendConfig {
@@ -58,172 +92,163 @@ pub fn build_backend_config(port: u16, token: String) -> BackendConfig {
     }
 }
 
-pub fn allocate_loopback_port() -> io::Result<u16> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))?;
-    let port = listener.local_addr()?.port();
-    drop(listener);
-    Ok(port)
-}
-
-fn parse_dev_port() -> u16 {
-    std::env::var("CENTRALE_PORT")
+fn dev_config() -> Option<BackendConfig> {
+    if std::env::var("CENTRALE_DEV_BACKEND").as_deref() != Ok("1") {
+        return None;
+    }
+    let port = std::env::var("CENTRALE_PORT")
         .ok()
         .and_then(|raw| raw.trim().parse::<u16>().ok())
         .filter(|port| *port > 0)
-        .unwrap_or(DEFAULT_DEV_PORT)
+        .unwrap_or(DEFAULT_DEV_PORT);
+    let token = std::env::var("CENTRALE_TOKEN").unwrap_or_default();
+    Some(build_backend_config(port, token))
 }
 
-fn is_dev_backend_mode() -> bool {
-    std::env::var("CENTRALE_DEV_BACKEND").as_deref() == Ok("1")
-}
-
-fn sidecar_candidates(exe_dir: &Path) -> Vec<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &[
-            "centrale-backend.exe",
-            "centrale-backend-x86_64-pc-windows-msvc.exe",
-        ]
-    } else if cfg!(target_os = "macos") {
-        &[
-            "centrale-backend",
-            "centrale-backend-aarch64-apple-darwin",
-            "centrale-backend-x86_64-apple-darwin",
-        ]
+/// The onedir sidecar folder is shipped as a bundle resource.
+fn sidecar_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let name = if cfg!(windows) { "centrale-backend.exe" } else { "centrale-backend" };
+    let resources = app.path().resource_dir().map_err(|err| err.to_string())?;
+    let path = resources.join("centrale-backend").join(name);
+    if path.is_file() {
+        Ok(path)
     } else {
-        &[
-            "centrale-backend",
-            "centrale-backend-x86_64-unknown-linux-gnu",
-        ]
-    };
-
-    let mut paths = Vec::with_capacity(names.len() * 2);
-    for name in names {
-        paths.push(exe_dir.join(name));
+        Err(format!("Bundled backend not found at {}", path.display()))
     }
-    for name in names {
-        paths.push(exe_dir.join("binaries").join(name));
-    }
-    paths
 }
 
-fn resolve_sidecar_path() -> Result<PathBuf, String> {
-    let exe_path = std::env::current_exe()
-        .map_err(|err| format!("Could not resolve current executable path: {err}"))?;
-    let exe_dir = exe_path
-        .parent()
-        .ok_or_else(|| "Current executable has no parent directory".to_string())?;
-    sidecar_candidates(exe_dir)
-        .into_iter()
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| {
-            format!(
-                "Bundled backend sidecar not found beside {}",
-                exe_dir.display()
-            )
-        })
+struct Logs {
+    dir: PathBuf,
+    shell: Arc<RotatingLog>,
+    backend: Arc<RotatingLog>,
 }
 
-fn spawn_sidecar(port: u16, data_dir: &Path, token: &str) -> io::Result<Child> {
-    let sidecar_path = resolve_sidecar_path()
-        .map_err(|message| io::Error::new(io::ErrorKind::NotFound, message))?;
-    let mut cmd = Command::new(sidecar_path);
-    cmd.env("CENTRALE_PORT", port.to_string())
-        .env("CENTRALE_DATA_DIR", data_dir)
-        .env("CENTRALE_TOKEN", token)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-    #[cfg(windows)]
+fn start_backend(app: &AppHandle, shared: &Shared, logs: &Logs) -> Result<BackendConfig, String> {
+    let exe = sidecar_path(app)?;
+    let data_dir = app.path().app_local_data_dir().map_err(|err| err.to_string())?;
+    std::fs::create_dir_all(&data_dir)
+        .map_err(|err| format!("Could not create {}: {err}", data_dir.display()))?;
+    let token = generate_token();
+    let (child, ready) = Backend::spawn(&exe, &data_dir, &token, logs.backend.clone())
+        .map_err(|err| format!("Could not start the backend: {err}"))?;
+    logs.shell.line(&format!("Backend started (pid {})", child.id()));
     {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        let mut slot = lock(&shared.backend);
+        if shared.stopping.load(Ordering::SeqCst) {
+            drop(slot);
+            child.shutdown(backend::SHUTDOWN_TIMEOUT);
+            return Err("Centrale is closing".to_string());
+        }
+        *slot = Some(child);
     }
 
-    cmd.spawn()
-}
-
-fn is_http_200(response: &[u8]) -> bool {
-    let first_line = response
-        .split(|byte| *byte == b'\n')
-        .next()
-        .unwrap_or_default();
-    let status_line = match std::str::from_utf8(first_line) {
-        Ok(line) => line.trim_end_matches('\r'),
-        Err(_) => return false,
-    };
-    let mut parts = status_line.split_whitespace();
-    let Some(version) = parts.next() else {
-        return false;
-    };
-    let Some(code) = parts.next() else {
-        return false;
-    };
-    (version == "HTTP/1.1" || version == "HTTP/1.0") && code == "200"
-}
-
-fn probe_health(port: u16) -> bool {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, HEALTH_IO_TIMEOUT) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(HEALTH_IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(HEALTH_IO_TIMEOUT));
-
-    let request = format!(
-        "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-    );
-    if stream.write_all(request.as_bytes()).is_err() {
-        return false;
-    }
-
-    let mut buffer = [0u8; 256];
-    match stream.read(&mut buffer) {
-        Ok(n) if n > 0 => is_http_200(&buffer[..n]),
-        _ => false,
-    }
-}
-
-fn wait_for_health(port: u16, timeout: Duration, mut child: Option<&mut Child>) -> Result<(), String> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(proc_handle) = child.as_deref_mut() {
-            match proc_handle.try_wait() {
-                Ok(Some(status)) => {
-                    return Err(format!(
-                        "Backend sidecar exited before becoming healthy (status: {status})"
-                    ));
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    return Err(format!("Failed to check backend sidecar status: {err}"));
-                }
+    let deadline = Instant::now() + backend::STARTUP_TIMEOUT;
+    let mut port = None;
+    while Instant::now() < deadline {
+        match lock(&shared.backend).as_mut().map(Backend::exit_status) {
+            Some(None) => {}
+            Some(Some(status)) => return Err(format!("The backend exited while starting ({status})")),
+            None => return Err("Centrale is closing".to_string()),
+        }
+        port = port.or_else(|| ready.try_recv().ok());
+        if let Some(port) = port {
+            if backend::probe_health(port) {
+                logs.shell.line(&format!("Backend healthy on port {port}"));
+                return Ok(build_backend_config(port, token));
             }
         }
+        thread::sleep(backend::POLL_INTERVAL);
+    }
+    Err(format!(
+        "The backend did not become ready within {} seconds",
+        backend::STARTUP_TIMEOUT.as_secs()
+    ))
+}
 
-        if probe_health(port) {
-            return Ok(());
+/// Block until the backend exits by itself. Never returns once the app is stopping, because
+/// on Linux the backend's parent-death signal is tied to this thread.
+fn wait_for_exit(shared: &Shared) -> String {
+    loop {
+        thread::sleep(MONITOR_INTERVAL);
+        if !shared.stopping.load(Ordering::SeqCst) {
+            let status = lock(&shared.backend).as_mut().and_then(Backend::exit_status);
+            if let Some(status) = status {
+                return status.to_string();
+            }
         }
-
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "Timed out waiting for backend health check on http://127.0.0.1:{port}/api/health"
-            ));
-        }
-        thread::sleep(HEALTH_POLL_INTERVAL);
     }
 }
 
-fn shutdown_child(child_slot: &Mutex<Option<Child>>) {
-    if let Ok(mut guard) = child_slot.lock() {
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+/// One thread owns every backend instance. Each restart needs a click, so it cannot loop.
+fn supervise(app: AppHandle, shared: Arc<Shared>, logs: Arc<Logs>) {
+    let mut restarted = false;
+    loop {
+        match start_backend(&app, &shared, &logs) {
+            Ok(config) => shared.publish(Some(config)),
+            Err(err) => {
+                if shared.stopping.load(Ordering::SeqCst) {
+                    break;
+                }
+                logs.shell.line(&format!("Startup failed: {err}"));
+                if let Some(backend) = lock(&shared.backend).take() {
+                    backend.shutdown(backend::SHUTDOWN_TIMEOUT);
+                }
+                app.dialog()
+                    .message(format!(
+                        "Centrale could not start.\n\n{err}\n\nLogs: {}",
+                        logs.dir.display()
+                    ))
+                    .title("Centrale")
+                    .kind(MessageDialogKind::Error)
+                    .blocking_show();
+                app.exit(1);
+                break;
+            }
         }
+        if let Some(window) = app.get_webview_window("main") {
+            if restarted {
+                // The frontend caches the old port and token, so load it afresh.
+                let _ = window.eval("window.location.reload()");
+            }
+            focus_main_window(&app);
+        }
+
+        let status = wait_for_exit(&shared);
+        logs.shell.line(&format!("Backend stopped unexpectedly ({status})"));
+        shared.publish(None);
+        if let Some(backend) = lock(&shared.backend).take() {
+            // Already dead; this clears out anything it left behind.
+            backend.shutdown(Duration::ZERO);
+        }
+        let restart = app
+            .dialog()
+            .message(format!(
+                "The Centrale backend stopped unexpectedly ({status}). Running tasks were \
+                 interrupted.\n\nLogs: {}",
+                logs.dir.display()
+            ))
+            .title("Centrale")
+            .kind(MessageDialogKind::Error)
+            .buttons(MessageDialogButtons::OkCancelCustom("Restart".into(), "Quit".into()))
+            .blocking_show();
+        if !restart {
+            app.exit(0);
+            break;
+        }
+        restarted = true;
+    }
+    loop {
+        thread::park();
     }
 }
 
 fn focus_main_window(app: &AppHandle) {
+    let ready = app
+        .try_state::<Arc<Shared>>()
+        .is_some_and(|shared| lock(&shared.config).is_some());
+    if !ready {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -237,24 +262,56 @@ fn hide_main_window(app: &AppHandle) {
     }
 }
 
-fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
-    let hide_item = MenuItem::with_id(app, "hide", "Hide", true, None::<&str>)?;
+fn quit(app: &AppHandle) {
+    hide_main_window(app);
+    let app = app.clone();
+    thread::spawn(move || {
+        app.state::<Arc<Shared>>().stop();
+        app.exit(0);
+    });
+}
+
+/// Linux desktops such as stock GNOME have no tray host, where hiding would strand the app.
+#[cfg(target_os = "linux")]
+fn tray_host_available() -> bool {
+    std::process::Command::new("dbus-send")
+        .args([
+            "--session",
+            "--print-reply",
+            "--dest=org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.NameHasOwner",
+            "string:org.kde.StatusNotifierWatcher",
+        ])
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("boolean true"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_host_available() -> bool {
+    true
+}
+
+fn setup_tray(app: &tauri::App, logs: Arc<Logs>) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
+    let hide = MenuItem::with_id(app, "hide", "Hide", true, None::<&str>)?;
+    let open_logs = MenuItem::with_id(app, "logs", "Open logs folder", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &open_logs, &quit_item])?;
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
         .tooltip("Centrale")
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             "show" => focus_main_window(app),
             "hide" => hide_main_window(app),
-            "quit" => {
-                if let Some(state) = app.try_state::<BackendState>() {
-                    shutdown_child(&state.child);
+            "logs" => {
+                let path = logs.dir.to_string_lossy().into_owned();
+                if let Err(err) = app.opener().open_path(path, None::<&str>) {
+                    logs.shell.line(&format!("Could not open the logs folder: {err}"));
                 }
-                app.exit(0);
             }
+            "quit" => quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -276,56 +333,95 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+fn notify_hidden_once(app: &AppHandle) {
+    let Ok(dir) = app.path().app_local_data_dir() else {
+        return;
+    };
+    let marker = dir.join("tray-notice-shown");
+    if marker.exists() {
+        return;
+    }
+    let shown = app
+        .notification()
+        .builder()
+        .title("Centrale is still running")
+        .body("Runs continue in the background. Use the tray icon to reopen or quit.")
+        .show();
+    if shown.is_ok() {
+        let _ = std::fs::write(marker, b"");
+    }
+}
+
 pub fn run() {
+    let shared = Arc::new(Shared::default());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![get_backend_config])
-        .setup(|app| {
-            let state = if is_dev_backend_mode() {
-                let port = parse_dev_port();
-                let token = std::env::var("CENTRALE_TOKEN").unwrap_or_default();
-                BackendState {
-                    config: build_backend_config(port, token),
-                    child: Mutex::new(None),
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                // Without a tray the close goes through and the app exits.
+                if app.state::<Arc<Shared>>().tray.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    notify_hidden_once(app);
                 }
+            }
+        })
+        .setup(move |app| {
+            let dir = app.path().app_local_data_dir()?.join("logs");
+            let logs = Arc::new(Logs {
+                shell: Arc::new(RotatingLog::new(dir.join("shell.log"))),
+                backend: Arc::new(RotatingLog::new(dir.join("backend.log"))),
+                dir,
+            });
+            logs.shell.line(&format!("Centrale {} starting", app.package_info().version));
+            let panic_log = logs.shell.clone();
+            std::panic::set_hook(Box::new(move |info| panic_log.line(&format!("panic: {info}"))));
+
+            // A missing appindicator library panics inside the tray crate on Linux.
+            let tray_logs = logs.clone();
+            let tray = tray_host_available()
+                && matches!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        setup_tray(app, tray_logs)
+                    })),
+                    Ok(Ok(()))
+                );
+            shared.tray.store(tray, Ordering::SeqCst);
+            if !tray {
+                logs.shell.line("No system tray; closing the window will quit");
+            }
+
+            let handle = app.handle().clone();
+            let shared = shared.clone();
+            if let Some(config) = dev_config() {
+                shared.publish(Some(config));
+                focus_main_window(&handle);
             } else {
-                let data_dir = app
-                    .path()
-                    .app_local_data_dir()
-                    .map_err(|err| io::Error::new(io::ErrorKind::Other, err.to_string()))?;
-                std::fs::create_dir_all(&data_dir)?;
-
-                let port = allocate_loopback_port()?;
-                let token = generate_token();
-                let mut child = spawn_sidecar(port, &data_dir, &token)?;
-                if let Err(err) = wait_for_health(port, HEALTH_TIMEOUT, Some(&mut child)) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(io::Error::new(io::ErrorKind::TimedOut, err).into());
-                }
-
-                BackendState {
-                    config: build_backend_config(port, token),
-                    child: Mutex::new(Some(child)),
-                }
-            };
-
-            app.manage(state);
-            setup_tray(app)?;
+                thread::spawn(move || supervise(handle, shared, logs));
+            }
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("error while building Centrale desktop application");
+        .build(tauri::generate_context!());
 
-    app.run(|app_handle, event| {
-        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
-            if let Some(state) = app_handle.try_state::<BackendState>() {
-                shutdown_child(&state.child);
-            }
+    let app = match app {
+        Ok(app) => app,
+        Err(err) => {
+            eprintln!("Centrale could not start: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    app.run(|app, event| {
+        if matches!(event, RunEvent::Exit) {
+            app.state::<Arc<Shared>>().stop();
         }
     });
 }
@@ -341,12 +437,7 @@ mod tests {
         for _ in 0..16 {
             let token = generate_token();
             assert_eq!(token.len(), 64);
-            assert!(
-                token
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-                "token must contain only lowercase hex digits"
-            );
+            assert!(token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
             assert!(seen.insert(token), "generated tokens must be unique");
         }
     }
@@ -354,59 +445,10 @@ mod tests {
     #[test]
     fn backend_config_builds_loopback_urls_and_camel_case_json() {
         let cfg = build_backend_config(49152, "abcd".to_string());
-        assert_eq!(cfg.base_url, "http://127.0.0.1:49152");
-        assert_eq!(cfg.ws_url, "ws://127.0.0.1:49152/ws");
-        assert_eq!(cfg.token, "abcd");
-
         let json = serde_json::to_value(&cfg).expect("serialize BackendConfig");
         assert_eq!(json["baseUrl"], "http://127.0.0.1:49152");
         assert_eq!(json["wsUrl"], "ws://127.0.0.1:49152/ws");
         assert_eq!(json["token"], "abcd");
         assert!(json.get("base_url").is_none());
-        assert!(json.get("ws_url").is_none());
-    }
-
-    #[test]
-    fn allocate_loopback_port_returns_nonzero_port() {
-        let port = allocate_loopback_port().expect("allocate ephemeral port");
-        assert!(port > 0);
-        let rebound = TcpListener::bind(("127.0.0.1", port));
-        assert!(rebound.is_ok(), "allocated port should be free to rebind");
-    }
-
-    #[test]
-    fn http_200_parser_handles_valid_and_invalid_responses() {
-        assert!(is_http_200(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"));
-        assert!(is_http_200(b"HTTP/1.0 200 OK\r\n\r\n"));
-        assert!(!is_http_200(b"HTTP/1.1 404 Not Found\r\n\r\n"));
-        assert!(!is_http_200(b"HTTP/1.1 500 Internal Server Error\r\n\r\n"));
-        assert!(!is_http_200(b"HTTP/1.1 2000 Weird\r\n\r\n"));
-        assert!(!is_http_200(b""));
-        assert!(!is_http_200(&[0xff, 0xfe]));
-    }
-
-    #[test]
-    fn wait_for_health_succeeds_against_loopback_listener() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind mock health server");
-        let port = listener.local_addr().expect("local addr").port();
-
-        let server = thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let mut req = [0u8; 512];
-                let _ = stream.read(&mut req);
-                let body = r#"{"ok":true,"version":"1.0.0"}"#;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.flush();
-            }
-        });
-
-        let result = wait_for_health(port, Duration::from_secs(3), None);
-        assert!(result.is_ok(), "health probe should succeed: {result:?}");
-        server.join().expect("join mock health server");
     }
 }

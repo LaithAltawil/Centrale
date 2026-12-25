@@ -1,4 +1,3 @@
-param([switch]$Desktop)
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 
@@ -25,10 +24,6 @@ try {
         Invoke-CentraleCommand 'npm.cmd' @('ci')
         Invoke-CentraleCommand 'npm.cmd' @('run', 'build')
     } finally { Pop-Location }
-    if ($Desktop) {
-        & (Join-Path $Root 'desktop/install-shortcut.ps1')
-        return
-    }
     Push-Location 'backend'
     try {
         Invoke-CentraleCommand $VenvPython @('-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000')

@@ -33,7 +33,9 @@ Centrale **v1.0** ships as a **native Windows desktop application** (Tauri v2 sh
 
 ## End-user installation
 
-Download the Windows x64 installer (`.msi` or NSIS `.exe`) from the release artifacts. **No Python, Node.js or external browser is required.** The installer bundles the Tauri v2 desktop binary, the compiled React UI and the PyInstaller `centrale-backend` sidecar. Data is stored under `%LOCALAPPDATA%\Centrale` by default.
+No installer has been published yet. Releases will provide a Windows x64 installer (`.exe`) and Linux x64 packages (`.deb` and AppImage).
+
+Centrale itself needs no Python or browser. To do useful work you need Git and at least one provider CLI, signed in. Installing Codex or Deep Code from inside Centrale also needs Node.js and npm. On Windows, data is stored under `%LOCALAPPDATA%\dev.centrale.desktop`.
 
 See [installation](docs/installation.md) for installer details and environment overrides.
 
@@ -101,7 +103,7 @@ cd ..
 # Run or build the native Tauri v2 desktop app
 cd desktop\src-tauri
 cargo tauri dev     # or: set CENTRALE_DEV_BACKEND=1 to attach to a running backend
-cargo tauri build   # produces MSI and NSIS installers
+cargo tauri build   # produces an NSIS installer on Windows, .deb and AppImage on Linux
 ```
 
 Live provider tests are opt-in and may consume quota. For browser-mode scripts (`start.ps1` / `start.sh`), see [installation](docs/installation.md). Read [architecture](docs/architecture.md), [skills](docs/skills.md), [provider integration](docs/providers.md), [threat model](docs/security/threat-model.md) and [contribution rules](AGENTS.md).
