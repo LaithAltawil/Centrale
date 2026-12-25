@@ -105,3 +105,11 @@ cargo tauri build   # produces MSI and NSIS installers
 ```
 
 Live provider tests are opt-in and may consume quota. For browser-mode scripts (`start.ps1` / `start.sh`), see [installation](docs/installation.md). Read [architecture](docs/architecture.md), [skills](docs/skills.md), [provider integration](docs/providers.md), [threat model](docs/security/threat-model.md) and [contribution rules](AGENTS.md).
+
+## Disclaimer
+
+Centrale is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic, OpenAI, Google, Deep Code or any other provider. Product names belong to their owners.
+
+You are responsible for your own provider accounts, for following each provider's terms, and for any charges, limits or account actions that result from your use. Review everything an agent produces before you rely on it.
+
+Centrale is provided "as is", without warranty of any kind. To the extent the law allows, the authors accept no liability for any claim, damage or loss arising from its use. See the [licence](LICENSE) and the [provider policy](docs/provider-policy.md).
