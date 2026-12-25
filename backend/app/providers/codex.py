@@ -62,7 +62,7 @@ class Codex(Adapter):
         else:
             status = Status(details="Unrecognised Codex sign-in method.")
         status.available = status.auth_type != "unknown"
-        status.details = status.details or "Read-only Codex exec."
+        status.details = status.details or "Uses your Codex API key."
         return ensure_policy(self.name, self.label, status)
 
     def login_argv(self, operation):

@@ -519,6 +519,18 @@ def _retry_delay(attempt: int) -> float:
     return min(2**attempt, _MAX_BACKOFF_SECONDS) * jitter
 
 
+def _failure(exc, task, error, retryable, artifacts):
+    """Charge what the provider reported, if it had already answered."""
+    tokens = getattr(exc, "tokens", None)
+    if type(tokens) is not int or tokens < 0:
+        # No usage receipt. Retain the reservation to avoid double spending on retry.
+        return "failed", error, task["limit"], "estimated", retryable
+    cached = getattr(exc, "cached_tokens", None)
+    if type(cached) is int and cached > 0:
+        artifacts["cached"] = cached
+    return "failed", error, tokens, "measured", retryable
+
+
 async def _attempt(invoke, task, context, artifacts: dict):
     try:
         result = await asyncio.wait_for(invoke(task, context), task.get("timeout", 300))
@@ -544,16 +556,15 @@ async def _attempt(invoke, task, context, artifacts: dict):
     except ProviderError as exc:
         retryable = exc.error_kind not in _NON_RETRYABLE_KINDS
         error = redact(str(exc)) or type(exc).__name__
-        return "failed", error, task["limit"], "estimated", retryable
+        return _failure(exc, task, error, retryable, artifacts)
     except (ValueError, PermissionError) as exc:
         error = redact(str(exc)) or type(exc).__name__
-        return "failed", error, task["limit"], "estimated", False
+        return _failure(exc, task, error, False, artifacts)
     except TimeoutError:
         return "failed", "Task timed out", task["limit"], "estimated", True
     except Exception as exc:  # noqa: BLE001 - isolate arbitrary provider failures
-        # No usage receipt. Retain the reservation to avoid double spending on retry.
         error = redact(str(exc)) or type(exc).__name__
-        return "failed", error, task["limit"], "estimated", True
+        return _failure(exc, task, error, True, artifacts)
 
 
 async def _wait_for_wake(event: asyncio.Event) -> None:

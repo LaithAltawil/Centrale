@@ -616,6 +616,7 @@ def create_app(path=None):
                     t["reasoning"],
                     mode=mode,
                 )
+                receipts[task_id] = result
                 task_usage[task_id] = {
                     k: result.get(k)
                     for k in ("input_tokens", "output_tokens", "cached_tokens")
@@ -686,13 +687,26 @@ def create_app(path=None):
                     return {**result, "patch": diff["patch"]}
                 return result
 
+        receipts: dict[str, dict] = {}
+
+        async def invoke_with_receipt(t: dict, context: str):
+            receipts.pop(t["id"], None)
+            try:
+                return await invoke(t, context)
+            except Exception as exc:
+                # The provider answered, then a check failed: keep its real usage.
+                if result := receipts.get(t["id"]):
+                    exc.tokens = result.get("tokens")
+                    exc.cached_tokens = result.get("cached_tokens")
+                raise
+
         try:
             async with gate:
                 save("running")
                 tasks = await engine.run(
                     run["tasks"],
                     run["budget"],
-                    invoke,
+                    invoke_with_receipt,
                     event,
                     control=control,
                 )

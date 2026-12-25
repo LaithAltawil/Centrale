@@ -40,7 +40,7 @@ class Antigravity(Adapter):
         return Status(
             auth="model list accessible",
             available=True,
-            details="Read-only plan mode.",
+            details="Uses your Antigravity sign-in.",
             output=out,
         )
 

@@ -611,3 +611,18 @@ def test_cached_input_does_not_use_up_the_budget():
     assert [r["tokens"] for r in done] == [90, 90]
     assert all("cached" not in r for r in done)
     assert [r["status"] for r in stopped] == ["completed", "paused"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError, ValueError])
+def test_failure_after_an_answer_charges_reported_usage(error):
+    async def invoke(task, context):
+        exc = error("Verification failed: pytest")
+        exc.tokens, exc.cached_tokens = 30, 10
+        raise exc
+
+    rows = asyncio.run(
+        run([task("a", limit=80), task("b", limit=80)], 100, invoke, ignore)
+    )
+    assert [(r["tokens"], r["source"]) for r in rows][0] == (30, "measured")
+    # 100 - (30 - 10) leaves room for the second task.
+    assert [r["status"] for r in rows] == ["failed", "failed"]
