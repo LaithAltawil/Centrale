@@ -9,7 +9,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from .providers import ProviderError, redact
 
-_NON_RETRYABLE_KINDS = frozenset({"auth", "invalid_model", "policy"})
+_NON_RETRYABLE_KINDS = frozenset({"auth", "invalid_model", "policy", "overflow"})
 _TERMINAL_STATUSES = frozenset(
     {"completed", "failed", "blocked", "paused", "cancelled", "rejected"}
 )
@@ -69,6 +69,33 @@ def validate(tasks: list[dict]) -> None:
         raise ValueError("Dependency cycle: " + " -> ".join(exc.args[1])) from exc
 
 
+def upstream(tasks: list[dict], key: str) -> list[dict]:
+    """All transitive dependencies of a task, dependencies first.
+
+    Ties are broken by declared order, so resumed runs apply the same sequence.
+    """
+    by_id = {task["id"]: task for task in tasks}
+    wanted: set[str] = set()
+    stack = list(by_id[key].get("deps", []))
+    while stack:
+        dep = stack.pop()
+        if dep not in wanted:
+            wanted.add(dep)
+            stack.extend(by_id[dep].get("deps", []))
+    ordered: list[dict] = []
+    placed: set[str] = set()
+    while len(placed) < len(wanted):
+        ready = next(
+            task
+            for task in tasks
+            if task["id"] in wanted - placed
+            and placed.issuperset(task.get("deps", []))
+        )
+        ordered.append(ready)
+        placed.add(ready["id"])
+    return ordered
+
+
 class RunControl:
     """Thread- and async-safe runtime control plane for a single engine.run()."""
 
@@ -86,6 +113,7 @@ class RunControl:
         self._active_jobs: dict[str, asyncio.Task] = {}
         self._cancelled: set[str] = set()
         self._notes: dict[str, list[str]] = {}
+        self._in_attempt: set[str] = set()
         self._wake_event: asyncio.Event | None = None
 
     @property
@@ -196,8 +224,19 @@ class RunControl:
             self._notes.setdefault(task_id, []).append(clean)
         return True
 
-    def consume_notes(self, task_id: str) -> list[str]:
+    def steer_applies_to(self, task_id: str) -> str:
+        """When an accepted note can first be read by the provider.
+
+        A prompt that is already with a provider cannot be changed, so a note for
+        it waits for a retry and is dropped if none happens.
+        """
         with self._lock:
+            return "next_attempt" if task_id in self._in_attempt else "task_start"
+
+    def consume_notes(self, task_id: str) -> list[str]:
+        """Take the notes for the prompt of an attempt that is now starting."""
+        with self._lock:
+            self._in_attempt.add(task_id)
             return self._notes.pop(task_id, [])
 
     def peek_notes(self, task_id: str) -> list[str]:
@@ -211,6 +250,7 @@ class RunControl:
             self._waiters.clear()
             self._decisions.clear()
             self._active_jobs.clear()
+            self._in_attempt.clear()
             self._wake_event = asyncio.Event()
 
     def _set_status(self, task_id: str, status: str) -> None:
@@ -456,6 +496,8 @@ def _context(task, rows):
         allowance = remaining // (len(deps) - i)
         raw = rows[dep]["text"]
         patch = rows[dep].get("patch")
+        if isinstance(patch, str):
+            patch = redact(patch)
         if isinstance(patch, str) and patch and patch not in raw:
             raw = f"{raw}\n{patch}" if raw else patch
         part = _format_artifact(dep, raw, allowance)
@@ -468,23 +510,31 @@ class QuotaError(Exception):
     """A provider rejected the request before execution due to a quota limit."""
 
 
+class UpstreamConflict(ValueError):
+    """Dependency changes cannot be combined, so no provider was called."""
+
+
 def _retry_delay(attempt: int) -> float:
     jitter = 0.5 + 0.5 * (secrets.randbelow(1001) / 1000)
     return min(2**attempt, _MAX_BACKOFF_SECONDS) * jitter
 
 
-async def _attempt(invoke, task, context):
+async def _attempt(invoke, task, context, artifacts: dict):
     try:
         result = await asyncio.wait_for(invoke(task, context), task.get("timeout", 300))
         output = result["text"]
         if not isinstance(output, str):
             raise TypeError("Provider returned non-text output")
+        if isinstance(result.get("patch"), str):
+            artifacts["patch"] = result["patch"]
         tokens = result.get("tokens")
         if tokens is None:
             # Approximate input and output together when the provider omits usage.
             size = len(context) + len(str(task.get("prompt", ""))) + len(output)
             return "completed", output, max(1, (size + 3) // 4), "estimated", True
         return "completed", output, _integer("tokens", tokens, 0), "measured", True
+    except UpstreamConflict as exc:
+        return "failed", redact(str(exc)), 0, "estimated", False
     except QuotaError as exc:
         error = redact(str(exc)) or "Provider quota exhausted"
         return "paused", error, 0, "estimated", False
@@ -580,6 +630,7 @@ async def run(
     approved: set[str] = set()
     last_errors: dict[str, str] = {}
     quotas: dict[str, str] = {}
+    produced: dict[str, dict] = {}
 
     def build_context(key: str, task: dict) -> str:
         ctx = _context(task, rows)
@@ -656,12 +707,16 @@ async def run(
                         dict(task, model=fallback_model) if use_fallback else task
                     )
                     rows[key]["attempts"] += 1
+                    # Built before "running" is reported, so that any note steered
+                    # from then on is known to have missed this attempt.
+                    context = build_context(key, task)
                     run_data: dict = {"reserved": task["limit"]}
                     if use_fallback:
                         run_data["fallback_used"] = True
                     await report(key, "running", **run_data)
+                    produced[key] = {}
                     job = asyncio.create_task(
-                        _attempt(invoke, task_to_run, build_context(key, task))
+                        _attempt(invoke, task_to_run, context, produced[key])
                     )
                     active[job] = task
                     if control is not None:
@@ -742,7 +797,7 @@ async def run(
                 if row["source"] != "estimated":
                     row["source"] = source
                 if status == "completed":
-                    await report(key, status, text=message)
+                    await report(key, status, text=message, **produced[key])
                 elif control is not None and control.is_cancelled(key):
                     await report(key, "cancelled", error="Cancelled by user")
                 else:

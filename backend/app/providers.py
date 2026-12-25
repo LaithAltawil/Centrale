@@ -2,18 +2,23 @@
 
 import asyncio
 import json
+import math
 import os
 import re
 import shutil
 import signal
 import subprocess
 import time
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import runtimes
 
 _LIMIT = 4 * 1024 * 1024
-_IDLE_TIMEOUT = 120.0
+_IDLE_TIMEOUT = 300.0
+# Total limit of the task being executed. The idle limit never exceeds it.
+task_timeout: ContextVar[float | None] = ContextVar("task_timeout", default=None)
+_PROXY_VARIABLES = frozenset({"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"})
 _PROBE_TTL = 30.0
 _MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}")
 _BLOCKED = {
@@ -57,8 +62,12 @@ _ENV_ALLOWLIST = frozenset(
         "LC_ALL",
         "TERM",
         "NO_COLOR",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "NODE_EXTRA_CA_CERTS",
+        "REQUESTS_CA_BUNDLE",
     }
-)
+) | _PROXY_VARIABLES
 CAPABILITIES: dict[str, dict[str, bool]] = {
     "codex": {
         "read_only": True,
@@ -102,6 +111,7 @@ _ERROR_MESSAGES = {
     "invalid_model": "{provider} rejected the requested model identifier.",
     "timeout": "{provider} timed out before completing the request.",
     "stall": "{provider} stalled with no output and was terminated.",
+    "overflow": "{provider} produced more output than Centrale accepts.",
     "policy": "{provider} blocked the request due to policy or permission settings.",
     "crash": "{provider} failed. Check CLI version, authentication and model access.",
 }
@@ -120,7 +130,33 @@ def redact(text: str) -> str:
     """Redact credentials, tokens, private keys, and URL basic auth."""
     if not text:
         return ""
+    for secret in _proxy_credentials():
+        text = text.replace(secret, "[redacted]")
     return _SECRET.sub("[redacted]", text)
+
+
+def _proxy_credentials() -> list[str]:
+    """Literal proxy logins, which may appear without a URL around them."""
+    found: set[str] = set()
+    for name, value in os.environ.items():
+        if name.upper() not in _PROXY_VARIABLES or "@" not in value:
+            continue
+        login = value.split("://", 1)[-1].rsplit("@", 1)[0]
+        user, colon, password = login.partition(":")
+        # A lone user name is a token. Short strings would redact ordinary text.
+        found.update(s for s in (login, password if colon else user) if len(s) >= 4)
+    return sorted(found, key=len, reverse=True)
+
+
+def idle_timeout_for(limit: float | None = None) -> float:
+    """CENTRALE_IDLE_TIMEOUT in seconds, capped at the task timeout."""
+    try:
+        seconds = float(os.environ.get("CENTRALE_IDLE_TIMEOUT", ""))
+    except ValueError:
+        seconds = _IDLE_TIMEOUT
+    if not math.isfinite(seconds) or seconds <= 0:
+        seconds = _IDLE_TIMEOUT
+    return seconds if limit is None else min(seconds, limit)
 
 
 def _redact_data(value, depth: int = 0):
@@ -267,7 +303,7 @@ async def _run(
         nonlocal total_bytes
         total_bytes += size
         if total_bytes > _LIMIT:
-            raise ProviderError("Provider output too large", error_kind="crash")
+            raise ProviderError("Provider output too large", error_kind="overflow")
 
     async def read_stdout():
         buf = bytearray()
@@ -695,7 +731,7 @@ async def execute(
     mode: str = "read-only",
     *,
     timeout: float | None = None,
-    idle_timeout: float | None = _IDLE_TIMEOUT,
+    idle_timeout: float | None = None,
 ) -> dict:
     if provider not in ("codex", "agy"):
         raise ValueError(_BLOCKED.get(provider, "Unsupported provider"))
@@ -788,7 +824,11 @@ async def execute(
             data,
             cwd,
             timeout=timeout,
-            idle_timeout=idle_timeout,
+            idle_timeout=(
+                idle_timeout_for(timeout or task_timeout.get())
+                if idle_timeout is None
+                else idle_timeout
+            ),
             on_line=handle_line if emit is not None else None,
         )
     except ProviderError:

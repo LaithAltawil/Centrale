@@ -58,6 +58,34 @@ _SECRET_SUFFIXES = (
     ".kdbx",
 )
 
+_TEMPLATE_ENV_FILES = frozenset({".env.example", ".env.sample", ".env.template"})
+# Directory names that are common for source code. A *file* with one of these
+# names is still treated as a secret, as are data and key files inside them.
+_SECRET_DIR_NAMES = frozenset({"keys", "secrets"})
+_SECRET_DIR_HARMLESS = frozenset({"readme", "license", ".gitkeep", ".gitignore"})
+_SECRET_DIR_SUFFIXES = (
+    ".asc",
+    ".gpg",
+    ".pgp",
+    ".der",
+    ".p8",
+    ".pk8",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".conf",
+    ".properties",
+    ".xml",
+    ".txt",
+    "_rsa",
+    "_ed25519",
+    "_ecdsa",
+    "_dsa",
+)
+
 _SECRET_SUBPATHS = (
     (".kube", "config"),
     (".docker", "config.json"),
@@ -109,6 +137,17 @@ _ALLOWED_VERIFIER_EXECUTABLES = frozenset(
     }
 )
 
+_HOME_VARIABLES = {
+    "HOME": "home",
+    "USERPROFILE": "home",
+    "APPDATA": "home/AppData/Roaming",
+    "LOCALAPPDATA": "home/AppData/Local",
+    "XDG_CONFIG_HOME": "home/.config",
+    "XDG_DATA_HOME": "home/.local/share",
+    "XDG_CACHE_HOME": "home/.cache",
+    "XDG_STATE_HOME": "home/.local/state",
+}
+
 _VERIFIER_ENV_KEYS = frozenset(
     {
         "PATH",
@@ -142,13 +181,21 @@ def _has_control_chars(value: str) -> bool:
 
 
 def _is_secret_path(parts: list[str]) -> bool:
-    for part in parts:
+    for idx, part in enumerate(parts):
+        is_dir = idx < len(parts) - 1
+        if part in _TEMPLATE_ENV_FILES or (is_dir and part in _SECRET_DIR_NAMES):
+            continue
         if (
             part.startswith(".env.")
             or part.endswith(_SECRET_SUFFIXES)
             or part in _SECRET_FILES
             or (part.startswith("service-account") and part.endswith(".json"))
         ):
+            return True
+    name = parts[-1]
+    if _SECRET_DIR_NAMES.intersection(parts[:-1]) and name not in _SECRET_DIR_HARMLESS:
+        extensionless = "." not in name.lstrip(".")
+        if extensionless or name.endswith(_SECRET_DIR_SUFFIXES) or "private" in name:
             return True
     for idx in range(len(parts) - 1):
         if (parts[idx], parts[idx + 1]) in _SECRET_SUBPATHS:
@@ -181,6 +228,13 @@ def _git_cmd(*args: str) -> list[str]:
         "submodule.recurse=false",
         "-c",
         "core.symlinks=false",
+        # Patches must carry the exact bytes, whatever the repository prefers.
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.quotePath=true",
+        "-c",
+        "apply.ignoreWhitespace=no",
         *args,
     ]
 
@@ -193,11 +247,15 @@ def _git_exec(
     error_message: str = (
         "Git workspace operation failed. Check the repository and its HEAD."
     ),
+    index: str = "",
 ) -> subprocess.CompletedProcess[bytes]:
     cmd = _git_cmd(*args)
+    env = _git_env()
+    if index:
+        env["GIT_INDEX_FILE"] = index
     kwargs: dict = {
         "cwd": root,
-        "env": _git_env(),
+        "env": env,
         "check": check,
         "capture_output": True,
         "timeout": 90,
@@ -212,8 +270,8 @@ def _git_exec(
         raise ValueError(error_message) from exc
 
 
-def _git(root, *args):
-    return _git_exec(root, *args).stdout
+def _git(root, *args, index: str = ""):
+    return _git_exec(root, *args, index=index).stdout
 
 
 def _git_with_input(root, data: bytes, *args) -> bytes:
@@ -266,7 +324,7 @@ def _snapshot(workspace, revision=""):
         .splitlines()
     )
     if any(
-        re.fullmatch(r"filter\..*\.(smudge|process)", key, re.IGNORECASE)
+        re.fullmatch(r"filter\..*\.(clean|smudge|process)", key, re.IGNORECASE)
         for key in keys
     ):
         raise ValueError("Workspace contains configured checkout filters")
@@ -405,55 +463,24 @@ def _compile_allowed_pattern(pattern: str) -> re.Pattern[str]:
     return re.compile("".join(out))
 
 
-def _untracked_diff(cwd_resolved: Path, rel_path: str) -> str:
-    file_path = cwd_resolved.joinpath(*rel_path.split("/"))
-    if file_path.is_symlink():
-        raise ValueError(f"Symlink change is not permitted: {rel_path}")
-    if not file_path.is_file():
-        return ""
-    with file_path.open("rb") as handle:
-        data = handle.read(_MAX_PATCH_BYTES + 1)
-    truncated = len(data) > _MAX_PATCH_BYTES
-    if truncated:
-        data = data[:_MAX_PATCH_BYTES]
-    if b"\0" in data[:8192]:
-        return f"diff --git a/{rel_path} b/{rel_path}\nnew file mode 100644\nBinary files /dev/null and b/{rel_path} differ\n"
-    if not data:
-        return f"diff --git a/{rel_path} b/{rel_path}\nnew file mode 100644\nindex 0000000..e69de29\n"
-    text = data.decode("utf-8", errors="replace")
-    has_trailing_nl = text.endswith("\n")
-    lines = text.splitlines()
-    header = (
-        f"diff --git a/{rel_path} b/{rel_path}\n"
-        f"new file mode 100644\n"
-        f"index 0000000..0000000\n"
-        f"--- /dev/null\n"
-        f"+++ b/{rel_path}\n"
-        f"@@ -0,0 +1,{len(lines)} @@\n"
-    )
-    body = "".join(f"+{line}\n" for line in lines)
-    if not has_trailing_nl:
-        body += "\\ No newline at end of file\n"
-    if truncated:
-        body += "... [file truncated at 2 MiB]\n"
-    return header + body
-
-
-def _scan_patch_secrets(patch_text: str) -> list[str]:
+def scan_patch_secrets(patch_text: str) -> list[str]:
     hits: list[str] = []
     current_file = "<unknown>"
     line_no = 0
+    in_hunk = False
     hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-    for raw_line in patch_text.splitlines():
-        if raw_line.startswith("+++ b/"):
-            current_file = raw_line[6:]
-            continue
-        if raw_line.startswith("+++ "):
-            current_file = raw_line[4:]
+    # Only "\n" ends a diff line; splitlines() would also break on form feeds.
+    for raw_line in patch_text.split("\n"):
+        if raw_line.startswith("diff --git "):
+            in_hunk = False
             continue
         hunk_match = hunk_re.match(raw_line)
         if hunk_match:
             line_no = int(hunk_match.group(1))
+            in_hunk = True
+            continue
+        if not in_hunk and raw_line.startswith("+++ "):
+            current_file = raw_line[4:].rstrip("\t\r").removeprefix("b/")
             continue
         if raw_line.startswith("+"):
             content = raw_line[1:]
@@ -466,17 +493,60 @@ def _scan_patch_secrets(patch_text: str) -> list[str]:
     return hits
 
 
-def _truncate_patch(patch_text: str) -> str:
-    encoded = patch_text.encode("utf-8")
-    if len(encoded) <= _MAX_PATCH_BYTES:
-        return patch_text
-    notice = "\n... [patch truncated at 2 MiB]\n"
-    limit = _MAX_PATCH_BYTES - len(notice.encode("utf-8"))
-    truncated = encoded[:limit].decode("utf-8", errors="ignore")
-    return truncated + notice
+def _diff_index(
+    cwd: Path, index: str, base: str, *args: str, pre=(), paths=()
+) -> bytes:
+    # Plumbing ignores diff.* presentation settings from the repository.
+    return _git(
+        cwd,
+        "--literal-pathspecs",
+        *pre,
+        "diff-index",
+        "--cached",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        *args,
+        base,
+        "--",
+        *paths,
+        index=index,
+    )
 
 
-def _capture_diff_sync(cwd: Path, allowed_paths: list[str] | None) -> dict:
+def _patch_text(cwd: Path, index: str, base: str, files: list[str]) -> str:
+    """Return a git patch that survives text storage without losing bytes."""
+    options = ("-p", "--binary", "--full-index")
+    data = _diff_index(cwd, index, base, *options, "-M")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    # Re-encode only the non-UTF-8 files as base85 binary patches. A global
+    # attributes file is used because it never touches the repository.
+    attributes = Path(index).with_name("binary-attributes")
+    attributes.write_text("* -diff\n", encoding="ascii")
+    as_binary = ("-c", f"core.attributesFile={attributes}")
+    chunks = []
+    for name in files:
+        for pre in ((), as_binary):
+            chunk = _diff_index(
+                cwd, index, base, *options, "--no-renames", pre=pre, paths=(name,)
+            )
+            try:
+                chunks.append(chunk.decode("utf-8"))
+                break
+            except UnicodeDecodeError:
+                if pre:
+                    raise ValueError(f"Cannot encode changes to {name}") from None
+    return "".join(chunks)
+
+
+def _capture_diff_sync(
+    cwd: Path, allowed_paths: list[str] | None, baseline: str = ""
+) -> dict:
     cwd_path = Path(cwd)
     try:
         cwd_resolved = cwd_path.resolve(strict=True)
@@ -484,74 +554,128 @@ def _capture_diff_sync(cwd: Path, allowed_paths: list[str] | None) -> dict:
         raise ValueError("Workspace directory does not exist") from exc
     if not cwd_resolved.is_dir():
         raise ValueError("Workspace path is not a directory")
+    base = (
+        _git(cwd_resolved, "rev-parse", "--verify", f"{baseline or 'HEAD'}^{{commit}}")
+        .decode()
+        .strip()
+    )
 
-    raw_status = _git(cwd_resolved, "status", "--porcelain=v1", "-z", "-uall")
-    tokens = raw_status.split(b"\0")
-    files: list[str] = []
-    seen: set[str] = set()
-    untracked: list[str] = []
+    # A private index compares the files on disk with the baseline, so it does not
+    # matter what the agent staged or committed.
+    with tempfile.TemporaryDirectory(prefix="centrale-index-") as tmp:
+        index = str(Path(tmp) / "index")
+        _git(cwd_resolved, "read-tree", base, index=index)
+        _git(cwd_resolved, "add", "-A", index=index)
 
-    idx = 0
-    while idx < len(tokens):
-        entry = tokens[idx]
-        idx += 1
-        if not entry:
-            continue
-        if len(entry) < 4 or entry[2:3] != b" ":
-            raise ValueError("Unexpected git status output")
-        status_xy = entry[:2].decode("ascii", errors="replace")
-        raw_path = entry[3:].decode("utf-8", errors="surrogateescape")
-        rel_path = _normalize_rel_path(raw_path, cwd_resolved)
-        if rel_path not in seen:
-            seen.add(rel_path)
+        raw = _diff_index(cwd_resolved, index, base, "--raw", "-z", "--no-renames")
+        tokens = raw.split(b"\0")
+        files: list[str] = []
+        for meta, name in zip(tokens[::2], tokens[1::2], strict=False):
+            fields = meta.split()
+            if len(fields) != 5 or not fields[0].startswith(b":"):
+                raise ValueError("Unexpected git diff output")
+            raw_path = name.decode("utf-8", errors="surrogateescape")
+            rel_path = _normalize_rel_path(raw_path, cwd_resolved)
+            if fields[1] == b"120000":
+                raise ValueError(f"Symlink change is not permitted: {rel_path}")
+            if fields[1] == b"160000":
+                raise ValueError(f"Submodule change is not permitted: {rel_path}")
             files.append(rel_path)
-        if status_xy == "??":
-            untracked.append(rel_path)
-        if "R" in status_xy or "C" in status_xy:
-            if idx < len(tokens) and tokens[idx]:
-                orig_raw = tokens[idx].decode("utf-8", errors="surrogateescape")
-                idx += 1
-                orig_rel = _normalize_rel_path(orig_raw, cwd_resolved)
-                if orig_rel not in seen:
-                    seen.add(orig_rel)
-                    files.append(orig_rel)
 
-    if allowed_paths:
-        compiled = [_compile_allowed_pattern(p) for p in allowed_paths]
-        disallowed = [
-            f for f in files if not any(pat.match(f) for pat in compiled)
-        ]
-        if disallowed:
-            raise ValueError(
-                f"Changes outside allowed paths: {', '.join(disallowed)}"
-            )
+        if allowed_paths:
+            compiled = [_compile_allowed_pattern(p) for p in allowed_paths]
+            disallowed = [
+                f for f in files if not any(pat.match(f) for pat in compiled)
+            ]
+            if disallowed:
+                raise ValueError(
+                    f"Changes outside allowed paths: {', '.join(disallowed)}"
+                )
 
-    parts: list[str] = []
-    tracked_bytes = _git(
-        cwd_resolved, "diff", "--no-color", "--no-ext-diff", "--binary", "HEAD"
-    )
-    if tracked_bytes:
-        parts.append(tracked_bytes.decode("utf-8", errors="replace"))
-    for rel in untracked:
-        diff_chunk = _untracked_diff(cwd_resolved, rel)
-        if diff_chunk:
-            parts.append(diff_chunk)
+        patch = _patch_text(cwd_resolved, index, base, files)
+        # A cut patch cannot be applied downstream or exported, so fail instead.
+        if len(patch.encode("utf-8")) > _MAX_PATCH_BYTES:
+            raise ValueError("Changes exceed the 2 MiB patch limit")
+        # Scan with every file shown as text so binary content is covered too.
+        scanned = _diff_index(cwd_resolved, index, base, "-p", "--text", "--no-renames")
 
-    combined = "".join(
-        chunk if chunk.endswith("\n") or not chunk else chunk + "\n"
-        for chunk in parts
-    )
-    secret_hits = _scan_patch_secrets(combined)
-    patch = _truncate_patch(combined)
     return {
         "files": files,
         "patch": patch,
-        "secret_hits": secret_hits,
+        "secret_hits": scan_patch_secrets(scanned.decode("utf-8", errors="replace")),
     }
 
 
-async def capture_diff(cwd: Path, allowed_paths: list[str] | None = None) -> dict:
-    return await _finish(_capture_diff_sync, Path(cwd), allowed_paths)
+async def capture_diff(
+    cwd: Path, allowed_paths: list[str] | None = None, baseline: str = ""
+) -> dict:
+    return await _finish(_capture_diff_sync, Path(cwd), allowed_paths, baseline)
+
+
+class PatchConflict(ValueError):
+    """An upstream patch does not apply on top of the ones before it."""
+
+    def __init__(self, task_id: str, applied: list[str]):
+        super().__init__(
+            f"Upstream changes conflict: the patch from task '{task_id}' does not "
+            f"apply after the changes from {', '.join(applied) or 'the base commit'}"
+        )
+        self.task_id = task_id
+
+
+def _apply_patch(cwd: Path, patch_text: str) -> None:
+    """The only apply point. --index keeps ignored and binary files exact."""
+    _git_with_input(
+        cwd,
+        patch_text.encode("utf-8"),
+        "apply",
+        "--index",
+        "--binary",
+        "--whitespace=nowarn",
+        "-",
+    )
+
+
+def _apply_baseline_sync(cwd: Path, patches: list[tuple[str, str]]) -> str:
+    head = _git(cwd, "rev-parse", "HEAD").decode().strip()
+    applied: list[str] = []
+    for task_id, patch in patches:
+        if not patch:
+            continue
+        try:
+            _apply_patch(cwd, patch)
+        except ValueError:
+            raise PatchConflict(task_id, applied) from None
+        applied.append(task_id)
+    if not applied:
+        return head
+    tree = _git(cwd, "write-tree").decode().strip()
+    # An unreferenced commit: no hooks, no signing, and no branch or tag.
+    commit = (
+        _git(
+            cwd,
+            "-c",
+            "user.name=Centrale",
+            "-c",
+            "user.email=centrale@local",
+            "commit-tree",
+            "--no-gpg-sign",
+            tree,
+            "-p",
+            head,
+            "-m",
+            "Centrale upstream baseline",
+        )
+        .decode()
+        .strip()
+    )
+    _git(cwd, "update-ref", "--no-deref", "HEAD", commit, head)
+    return commit
+
+
+async def apply_baseline(cwd: Path, patches: list[tuple[str, str]]) -> str:
+    """Apply upstream (task_id, patch) pairs and return the commit to diff against."""
+    return await _finish(_apply_baseline_sync, Path(cwd), patches)
 
 
 def _validate_branch_name(branch_name: str) -> str:
@@ -574,13 +698,22 @@ def _validate_branch_name(branch_name: str) -> str:
 
 
 def _export_branch_sync(
-    repo: str, base_revision: str, patch_text: str, branch_name: str
+    repo: str,
+    base_revision: str,
+    patch_text: str,
+    branch_name: str,
+    upstream: list[tuple[str, str]],
 ) -> dict:
     _validate_branch_name(branch_name)
     if not isinstance(patch_text, str) or not patch_text.strip():
         raise ValueError("Patch text must not be empty")
-    patch_bytes = patch_text.encode("utf-8")
-    if len(patch_bytes) > _MAX_PATCH_BYTES:
+    commits = [
+        (patch, f"Centrale exported patch (upstream task {task_id})")
+        for task_id, patch in upstream
+        if patch
+    ]
+    commits.append((patch_text, "Centrale exported patch"))
+    if any(len(patch.encode("utf-8")) > _MAX_PATCH_BYTES for patch, _ in commits):
         raise ValueError("Patch text exceeds 2 MiB limit")
 
     root, revision = _snapshot(repo, base_revision)
@@ -592,20 +725,14 @@ def _export_branch_sync(
     cwd = Path(temp.name) / "checkout"
     try:
         _git(root, "worktree", "add", "--detach", str(cwd), revision)
-        _git_with_input(cwd, patch_bytes, "apply", "--check", "--whitespace=nowarn", "-")
-        _git_with_input(cwd, patch_bytes, "apply", "--whitespace=nowarn", "-")
-        _git(cwd, "add", "-A")
-        commit_args: list[str] = []
-        has_name = _git_exit_code(cwd, "config", "--local", "--get", "user.name") == 0
-        has_email = (
-            _git_exit_code(cwd, "config", "--local", "--get", "user.email") == 0
-        )
-        if not has_name:
-            commit_args.extend(["-c", "user.name=Centrale"])
-        if not has_email:
-            commit_args.extend(["-c", "user.email=centrale@local"])
-        commit_args.extend(["commit", "-m", "Centrale exported patch"])
-        _git(cwd, *commit_args)
+        identity: list[str] = []
+        if _git_exit_code(cwd, "config", "--local", "--get", "user.name") != 0:
+            identity.extend(["-c", "user.name=Centrale"])
+        if _git_exit_code(cwd, "config", "--local", "--get", "user.email") != 0:
+            identity.extend(["-c", "user.email=centrale@local"])
+        for patch, message in commits:
+            _apply_patch(cwd, patch)
+            _git(cwd, *identity, "commit", "-m", message)
         commit_sha = _git(cwd, "rev-parse", "HEAD").decode().strip()
         zero_oid = "0" * len(commit_sha)
         _git(root, "update-ref", "--no-deref", ref, commit_sha, zero_oid)
@@ -623,9 +750,20 @@ def _export_branch_sync(
 
 
 async def export_branch(
-    repo: str, base_revision: str, patch_text: str, branch_name: str
+    repo: str,
+    base_revision: str,
+    patch_text: str,
+    branch_name: str,
+    upstream: list[tuple[str, str]] | None = None,
 ) -> dict:
-    return await _finish(_export_branch_sync, repo, base_revision, patch_text, branch_name)
+    return await _finish(
+        _export_branch_sync,
+        repo,
+        base_revision,
+        patch_text,
+        branch_name,
+        upstream or [],
+    )
 
 
 def _normalize_exe_name(exe: str) -> str:
@@ -720,6 +858,36 @@ def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
             pass
 
 
+def _disposable_home_env(home: Path) -> dict[str, str]:
+    """Point every per-user location at an empty directory.
+
+    Toolchains installed under the real home are still named explicitly, so that
+    rustup, cargo, go and `pip install --user` packages keep working.
+    """
+    env = {k: v for k, v in os.environ.items() if k.upper() in _VERIFIER_ENV_KEYS}
+    env = {k: v for k, v in env.items() if k.upper() not in _HOME_VARIABLES}
+    for name, folder in _HOME_VARIABLES.items():
+        target = home / folder
+        target.mkdir(parents=True, exist_ok=True)
+        env[name] = str(target)
+    real = Path.home()
+    user_base = (
+        Path(os.environ.get("APPDATA") or real / "AppData/Roaming") / "Python"
+        if os.name == "nt"
+        else real / ".local"
+    )
+    present = {k.upper() for k in env}
+    for name, folder in (
+        ("RUSTUP_HOME", real / ".rustup"),
+        ("CARGO_HOME", real / ".cargo"),
+        ("GOPATH", real / "go"),
+        ("PYTHONUSERBASE", user_base),
+    ):
+        if name not in present and folder.is_dir():
+            env[name] = str(folder)
+    return env
+
+
 def _decode_stream(data: bytes, truncated: bool) -> str:
     text = data.decode("utf-8", errors="replace")
     if truncated:
@@ -728,11 +896,29 @@ def _decode_stream(data: bytes, truncated: bool) -> str:
 
 
 async def run_verifier(cwd: Path, argv: list[str], timeout: int = 120) -> dict:
+    """Run an allowlisted command with a disposable home directory.
+
+    This is not a sandbox. The command runs as the current user, with network
+    access, and can still read any file that user can read by its real path.
+    """
     resolved_argv = _validate_verifier_argv(argv, timeout)
     cwd_path = Path(cwd)
     if not cwd_path.is_dir():
         raise ValueError("Verifier working directory does not exist")
-    env = {k: v for k, v in os.environ.items() if k.upper() in _VERIFIER_ENV_KEYS}
+    with tempfile.TemporaryDirectory(
+        prefix="centrale-home-", ignore_cleanup_errors=True
+    ) as home:
+        env = _disposable_home_env(Path(home))
+        return await _run_verifier_process(cwd_path, argv, resolved_argv, env, timeout)
+
+
+async def _run_verifier_process(
+    cwd_path: Path,
+    argv: list[str],
+    resolved_argv: list[str],
+    env: dict[str, str],
+    timeout: int,
+) -> dict:
     options: dict = {}
     if os.name == "nt":
         options["creationflags"] = (

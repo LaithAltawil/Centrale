@@ -250,7 +250,7 @@ async def test_capture_diff_untracked_binary(repo):
         (cwd / "blob.bin").write_bytes(b"\x00\x01\x02binary")
         result = await capture_diff(cwd)
         assert result["files"] == ["blob.bin"]
-        assert "Binary files /dev/null and b/blob.bin differ" in result["patch"]
+        assert "GIT binary patch" in result["patch"]
 
 
 @pytest.mark.asyncio
@@ -289,12 +289,12 @@ async def test_capture_diff_detects_and_redacts_secrets(repo):
 
 
 @pytest.mark.asyncio
-async def test_capture_diff_truncates_large_patch(repo, monkeypatch):
+async def test_capture_diff_refuses_oversized_patch(repo, monkeypatch):
     monkeypatch.setattr(workspace, "_MAX_PATCH_BYTES", 120)
     async with isolated(str(repo)) as cwd:
         (cwd / "big.txt").write_text("a" * 500 + "\n")
-        result = await capture_diff(cwd)
-        assert "truncated" in result["patch"]
+        with pytest.raises(ValueError, match="2 MiB"):
+            await capture_diff(cwd)
 
 
 @pytest.mark.asyncio

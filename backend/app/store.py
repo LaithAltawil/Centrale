@@ -1,9 +1,14 @@
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import create_engine
 
 from .registry import clean, schemas, seeds, upgrade_role
+
+_SCHEMA_VERSION = 3
 
 
 def now():
@@ -23,6 +28,26 @@ _USAGE_COLS = (
     f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN {_TOTAL_COL_EXPR} ELSE 0 END), 0), "
     "COALESCE(SUM(CASE WHEN source = 'estimated' THEN 1 ELSE 0 END), 0)"
 )
+
+
+def _prepare_migration(path: Path) -> None:
+    """Refuse a newer database, and copy an older one before changing it."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return
+    with closing(sqlite3.connect(path)) as source:
+        version = source.execute("PRAGMA user_version").fetchone()[0]
+        if version > _SCHEMA_VERSION:
+            raise RuntimeError(
+                f"{path} was written by a newer version of Centrale (schema "
+                f"{version}, supported {_SCHEMA_VERSION}). Update Centrale."
+            )
+        if version in (0, _SCHEMA_VERSION):
+            return
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        backup = path.with_name(f"{path.name}.backup-v{version}-{stamp}")
+        # The backup API includes pages that are still only in the WAL.
+        with closing(sqlite3.connect(backup)) as target:
+            source.backup(target)
 
 
 def _check_tokens(name, value):
@@ -56,6 +81,7 @@ def _usage_row(row):
 
 class Store:
     def __init__(self, path):
+        _prepare_migration(Path(path))
         self.engine = create_engine("sqlite:///" + str(path))
         with self.engine.begin() as c:
             sql = c.exec_driver_sql
@@ -171,7 +197,13 @@ class Store:
                     result="Interrupted on shutdown. Review before submitting again.",
                 )
                 for task in run.get("tasks", []):
-                    if task.get("status") in ["queued", "running", "retrying"]:
+                    if task.get("status") in [
+                        "queued",
+                        "pending",
+                        "running",
+                        "retrying",
+                        "awaiting_approval",
+                    ]:
                         task.update(status="cancelled")
                 self.save(run, "", "interrupted", {})
 

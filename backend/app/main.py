@@ -76,6 +76,7 @@ class ExportBranchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approved: StrictBool = False
     branch_name: str = Field(min_length=1, max_length=80)
+    allow_secrets: StrictBool = False
 
 
 @dataclass(eq=False)
@@ -581,7 +582,26 @@ def create_app(path=None):
                 kind = str(trace_event.get("kind") or "progress")
                 record_trace(task_id, kind, trace_event)
 
+            # Drop what an earlier attempt produced.
+            task_artifacts.pop(task_id, None)
+            row = next(x for x in run["tasks"] if x["id"] == task_id)
+            for stale in ("patch", "files", "secret_hits", "verifiers"):
+                row.pop(stale, None)
+            providers.task_timeout.set(t.get("timeout", 300))
+
             async with isolated(run["workspace"], run["revision"]) as cwd:
+                baseline = ""
+                if run.get("workspace"):
+                    try:
+                        baseline = await workspace.apply_baseline(
+                            cwd,
+                            [
+                                (dep["id"], dep.get("patch") or "")
+                                for dep in engine.upstream(run["tasks"], task_id)
+                            ],
+                        )
+                    except workspace.PatchConflict as exc:
+                        raise engine.UpstreamConflict(str(exc)) from None
                 result = await providers.execute(
                     t["provider"],
                     t["model"],
@@ -594,7 +614,7 @@ def create_app(path=None):
                 if mode == "workspace-write" and run.get("workspace"):
                     try:
                         diff = await workspace.capture_diff(
-                            cwd, t.get("allowed_paths") or None
+                            cwd, t.get("allowed_paths") or None, baseline
                         )
                     except ValueError as exc:
                         msg = providers.redact(str(exc))
@@ -654,6 +674,7 @@ def create_app(path=None):
                             )
                     artifacts["verifiers"] = verifiers
                     task_artifacts[task_id] = artifacts
+                    return {**result, "patch": diff["patch"]}
                 return result
 
         try:
@@ -955,6 +976,7 @@ def create_app(path=None):
         if control is None:
             get_run(key)
             raise HTTPException(409, "Run is not active")
+        applies_to = control.steer_applies_to(task_id)
         if not control.steer_task(task_id, clean_note):
             raise HTTPException(409, "Task cannot be steered in its current state")
         trace_row = db.append_trace(key, task_id, "steering", {"note": clean_note})
@@ -970,6 +992,7 @@ def create_app(path=None):
             "run_id": key,
             "task_id": task_id,
             "steered": True,
+            "applies_to": applies_to,
             "trace": trace_row,
         }
 
@@ -980,25 +1003,45 @@ def create_app(path=None):
         run = get_run(key)
         if not run.get("workspace") or not run.get("revision"):
             raise HTTPException(409, "Run has no repository workspace")
-        patch = ""
-        task_obj = next(
-            (t for t in run.get("tasks", []) if t["id"] == task_id), None
-        )
-        if (
-            task_obj
-            and isinstance(task_obj.get("patch"), str)
-            and task_obj["patch"].strip()
-        ):
-            patch = task_obj["patch"]
-        else:
-            cp = db.checkpoints(key).get(task_id)
-            if cp and isinstance(cp.get("patch"), str) and cp["patch"].strip():
-                patch = cp["patch"]
+        records = {t["id"]: t for t in run.get("tasks", [])}
+        checkpoints = db.checkpoints(key)
+
+        def patch_of(tid: str) -> str:
+            for source in (records.get(tid), checkpoints.get(tid)):
+                value = source.get("patch") if source else None
+                if isinstance(value, str) and value.strip():
+                    return value
+            return ""
+
+        patch = patch_of(task_id)
         if not patch:
             raise HTTPException(409, "No patch available for this task")
+        chain = (
+            [t["id"] for t in engine.upstream(run["tasks"], task_id)]
+            if task_id in records
+            else []
+        )
+        if not body.allow_secrets:
+            flagged = set()
+            for tid in (*chain, task_id):
+                hits = records.get(tid, {}).get("secret_hits") or []
+                for hit in [*hits, *workspace.scan_patch_secrets(patch_of(tid))]:
+                    name = hit.split(" in ", 1)[-1].rsplit(":", 1)[0]
+                    flagged.add(providers.redact(name))
+            if flagged:
+                raise HTTPException(
+                    409,
+                    "Export blocked: possible secrets in "
+                    f"{', '.join(sorted(flagged))}. Review them, then set "
+                    "allow_secrets to export anyway.",
+                )
         try:
             exported = await workspace.export_branch(
-                run["workspace"], run["revision"], patch, body.branch_name
+                run["workspace"],
+                run["revision"],
+                patch,
+                body.branch_name,
+                [(tid, patch_of(tid)) for tid in chain],
             )
         except ValueError as exc:
             raise HTTPException(400, providers.redact(str(exc))) from None
