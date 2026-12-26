@@ -233,12 +233,20 @@ export default function Inspector({
   }
 
   async function handleResume() {
+    const spent = run.spent ?? 0;
+    const budget = run.budget ?? 0;
+    const planned = run.tasks
+      .filter((t) => t.status !== "completed")
+      .reduce((sum, t) => sum + (t.limit ?? 0), 0);
+    const more = run.budget ? Math.max(0, planned - (budget - spent)) : 0;
     const ok = await confirmDialog(
-      "Resume this run from its last saved checkpoints? Incomplete tasks will execute using provider quota.",
+      more
+        ? `Resume this run? It has used ${spent.toLocaleString()} of ${budget.toLocaleString()} tokens. The remaining steps need up to ${more.toLocaleString()} more than its budget. Resuming allows that.`
+        : "Resume this run from its last saved checkpoints? Incomplete tasks will execute using provider quota.",
       "Resume run",
     );
     if (!ok) return;
-    await act("resume", { approved: true });
+    await act("resume", { approved: true, add_tokens: more });
   }
 
   async function handleDelete() {

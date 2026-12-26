@@ -81,6 +81,7 @@ export type Task = {
   text?: string;
   error?: string;
   tokens?: number;
+  limit?: number;
   source?: string;
   patch?: string;
   files?: string[];
@@ -151,6 +152,8 @@ export type WorkflowFile = {
     agent: string;
     mode: string;
     verify_commands: string[][];
+    duty?: string;
+    fallback_model?: string;
   }[];
 };
 
@@ -166,6 +169,7 @@ export type Run = {
   created: string;
   allow_write?: boolean;
   budget?: number;
+  spent?: number;
   reviewer?: string;
   fix_rounds?: number;
   tasks: Task[];

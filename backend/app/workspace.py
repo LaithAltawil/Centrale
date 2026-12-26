@@ -240,9 +240,27 @@ def _is_secret_path(parts: list[str]) -> bool:
     return False
 
 
+_PRIVATE_ENV = re.compile(r"CENTRALE_.*|.*_API_KEY|.*_AUTH_TOKEN", re.IGNORECASE)
+# The real Git folder of each step's copy, recorded before anything runs in it.
+# An agent can replace the copy's ".git" file with a pointer to its own config.
+_GIT_DIRS: dict[str, str] = {}
+
+
+def without_private(env) -> dict[str, str]:
+    """Programs that a repository could influence never get our token or API keys."""
+    return {k: v for k, v in env.items() if not _PRIVATE_ENV.fullmatch(k)}
+
+
 def _git_env() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env = {
+        k: v
+        for k, v in without_private(os.environ).items()
+        if not k.upper().startswith("GIT_")
+    }
     env.update(
+        # Local work never downloads: a repository can name the download program.
+        GIT_NO_LAZY_FETCH="1",
+        GIT_ALLOW_PROTOCOL="none",
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
         GIT_NO_REPLACE_OBJECTS="1",
@@ -305,6 +323,10 @@ def _git_cmd(*args: str) -> list[str]:
         "-c",
         "submodule.recurse=false",
         "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
         "core.symlinks=false",
         # Patches must carry the exact bytes, whatever the repository prefers.
         "-c",
@@ -331,6 +353,9 @@ def _git_exec(
     env = _git_env()
     if index:
         env["GIT_INDEX_FILE"] = index
+    if git_dir := _GIT_DIRS.get(str(Path(root).resolve())):
+        env["GIT_DIR"] = git_dir
+        env["GIT_WORK_TREE"] = str(root)
     kwargs: dict = {
         "cwd": root,
         "env": env,
@@ -365,6 +390,18 @@ def _git_exit_code(root, *args) -> int:
     return _git_exec(root, *args, check=False).returncode
 
 
+def _refuse_filters(root) -> None:
+    """Filters and configured hooks are programs that Git would start."""
+    keys = _git(root, "config", "--list", "--name-only").decode(errors="surrogateescape")
+    if any(
+        re.fullmatch(
+            r"filter\..*\.(clean|smudge|process)|hook\..*\.command", key, re.IGNORECASE
+        )
+        for key in keys.splitlines()
+    ):
+        raise ValueError("Workspace contains configured checkout filters")
+
+
 def _snapshot(workspace, revision=""):
     if (
         not isinstance(workspace, str)
@@ -396,16 +433,7 @@ def _snapshot(workspace, revision=""):
         .decode()
         .strip()
     )
-    keys = (
-        _git(root, "config", "--list", "--name-only")
-        .decode(errors="surrogateescape")
-        .splitlines()
-    )
-    if any(
-        re.fullmatch(r"filter\..*\.(clean|smudge|process)", key, re.IGNORECASE)
-        for key in keys
-    ):
-        raise ValueError("Workspace contains configured checkout filters")
+    _refuse_filters(root)
     for entry in _git(root, "ls-tree", "-rz", revision).split(b"\0"):
         if not entry:
             continue
@@ -442,7 +470,8 @@ def _read_guide_sync(workspace: str, revision: str) -> tuple[str, str]:
         mode, kind, sha, size = meta.split()
         # Only regular files: a link could point anywhere.
         if kind == b"blob" and mode in (b"100644", b"100755"):
-            if int(size) <= _MAX_PATCH_BYTES:
+            # A partial clone has no size for a file it never downloaded.
+            if size.isdigit() and int(size) <= _MAX_PATCH_BYTES:
                 found[name.decode()] = sha.decode()
     for name in _GUIDES:
         if name in found:
@@ -497,12 +526,16 @@ async def isolated(workspace: str, revision: str = ""):
         if snapshot:
             root, revision = snapshot
             await _finish(_git, root, "worktree", "add", "--detach", str(cwd), revision)
+            _GIT_DIRS[str(cwd.resolve())] = (
+                _git(cwd, "rev-parse", "--absolute-git-dir").decode().strip()
+            )
         else:
             cwd.mkdir()
         yield cwd
     finally:
+        pinned = _GIT_DIRS.pop(str(cwd.resolve()), None)
         try:
-            if snapshot and (cwd / ".git").is_file():
+            if snapshot and (pinned or (cwd / ".git").is_file()):
                 await _finish(_remove_worktree, snapshot[0], cwd)
         finally:
             await _finish(temp.cleanup)
@@ -663,6 +696,7 @@ def _prepared_tree_sync(cwd: Path, baseline: str) -> str:
     with tempfile.TemporaryDirectory(prefix="centrale-index-") as tmp:
         index = str(Path(tmp) / "index")
         _git(cwd, "read-tree", baseline or "HEAD", index=index)
+        _refuse_filters(cwd)
         _git(cwd, "add", "-A", index=index)
         return _git(cwd, "write-tree", index=index).decode().strip()
 
@@ -723,6 +757,7 @@ def _capture_diff_sync(
     with tempfile.TemporaryDirectory(prefix="centrale-index-") as tmp:
         index = str(Path(tmp) / "index")
         _git(cwd_resolved, "read-tree", base, index=index)
+        _refuse_filters(cwd_resolved)
         _git(cwd_resolved, "add", "-A", index=index)
         if prepared:
             _drop_setup_changes(cwd_resolved, index, base, prepared)
@@ -897,7 +932,7 @@ def _export_branch_sync(
             identity.extend(["-c", "user.email=centrale@local"])
         for patch, message in commits:
             _apply_patch(cwd, patch)
-            _git(cwd, *identity, "commit", "-m", message)
+            _git(cwd, *identity, "commit", "--no-gpg-sign", "-m", message)
         commit_sha = _git(cwd, "rev-parse", "HEAD").decode().strip()
         zero_oid = "0" * len(commit_sha)
         _git(root, "update-ref", "--no-deref", ref, commit_sha, zero_oid)

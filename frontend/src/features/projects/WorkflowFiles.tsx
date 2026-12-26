@@ -158,6 +158,9 @@ export default function WorkflowFiles({
                   {step.mode === "workspace-write"
                     ? "Can edit files"
                     : "Read only"}
+                  {step.fallback_model &&
+                    ` · Backup model: ${step.fallback_model}`}
+                  {step.duty && <small>{step.duty}</small>}
                   {step.verify_commands.map((argv, i) => (
                     <code key={i}>{formatCommands([argv])}</code>
                   ))}

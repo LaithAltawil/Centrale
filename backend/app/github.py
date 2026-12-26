@@ -21,6 +21,14 @@ _MAX_ISSUE_BODY = 20000
 _MAX_TITLE = 200
 _MAX_BODY = 60000
 
+_RISKY_KEY = re.compile(
+    r"core\.(sshcommand|askpass|gitproxy|alternaterefscommand)"
+    r"|credential\.(.*\.)?helper|hook\..*\.command"
+    r"|remote\..*\.(uploadpack|receivepack|vcs|proxy)"
+    r"|http\.(.*\.)?(proxy|sslverify|sslcainfo|sslcapath)"
+    r"|url\..*\.(insteadof|pushinsteadof)",
+    re.IGNORECASE,
+)
 _REMOTE = re.compile(
     r"(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:"
     r"|ssh://git@github\.com(?::22)?/|ssh://git@ssh\.github\.com:443/)"
@@ -105,9 +113,14 @@ def _environment() -> dict[str, str]:
     keep = {"GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS"}
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in workspace.without_private(os.environ).items()
         if not k.upper().startswith("GIT_") or k.upper() in keep
     }
+    # These also reach the git commands that gh starts by itself.
+    safe = {"core.hooksPath": os.devnull, "core.fsmonitor": "false"}
+    env["GIT_CONFIG_COUNT"] = str(len(safe))
+    for i, (key, value) in enumerate(safe.items()):
+        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
     env.update(
         GIT_TERMINAL_PROMPT="0",
         GCM_INTERACTIVE="never",
@@ -180,6 +193,26 @@ async def _run(argv: list[str], cwd: Path, stdin: str | None = None) -> tuple[in
 def _why(stderr: str) -> str:
     text = providers.redact(stderr).strip()
     return text[-600:] or "No reason was given."
+
+
+async def _refuse_risky_config(root: Path) -> None:
+    """Stop when the repository's own settings pick programs or addresses.
+
+    The same settings in the user's own Git configuration stay allowed.
+    """
+    code, out, _ = await _run(
+        [*_git_command(root), "config", "--list", "--show-scope", "--name-only", "-z"], root
+    )
+    if code != 0:
+        raise GitHubError("The repository's Git settings could not be read.")
+    parts = out.split("\0")
+    for scope, key in zip(parts[::2], parts[1::2], strict=False):
+        if scope not in ("system", "global", "command") and _RISKY_KEY.fullmatch(key):
+            raise GitHubError(
+                f"This repository's own Git settings contain {_text(key, 100)}, which can "
+                "run a program or change where code is sent. Remove it, or move it to "
+                "your global Git settings if it is yours."
+            )
 
 
 async def _repository(root: Path) -> str:
@@ -348,6 +381,7 @@ async def fetch_origin(root: Path) -> None:
     root = Path(root)
     if not root.is_dir():
         raise GitHubError("The project folder was not found. Check the project.")
+    await _refuse_risky_config(root)
     if not await _repository(root):
         raise GitHubError(_NO_REMOTE)
     code, _, err = await _run(
@@ -413,6 +447,7 @@ async def open_draft(
     gh = _gh_command(root)
     if not gh:
         raise GitHubError(_NO_GH)
+    await _refuse_risky_config(root)
     repository = await _repository(root)
     if not repository:
         raise GitHubError(_NO_REMOTE)
@@ -435,9 +470,17 @@ async def open_draft(
                 "origin pushes to a different address than it reads from. "
                 "Nothing was pushed. Push the branch yourself."
             )
-    code, target, err = await _run([*git, "remote", "get-url", "--push", "origin"], root)
+    # Git pushes to every address it lists. Only one can be the one shown.
+    code, target, err = await _run(
+        [*git, "remote", "get-url", "--push", "--all", "origin"], root
+    )
     if code != 0:
         raise GitHubError(_NO_REMOTE)
+    if len(target.splitlines()) != 1:
+        raise GitHubError(
+            "origin has more than one push address. Nothing was pushed. "
+            "Keep one, or push the branch yourself."
+        )
     code, out, err = await _run(
         [*git, "ls-remote", "--heads", "--", target.strip(), ref], root
     )
@@ -452,6 +495,7 @@ async def open_draft(
             *git,
             "push",
             "--no-follow-tags",
+            "--no-signed",
             "--recurse-submodules=no",
             "origin",
             f"{ref}:{ref}",

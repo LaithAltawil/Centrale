@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import re
 import secrets
 import threading
@@ -36,7 +37,8 @@ HANDOVER_RULE = (
     "asks for a VERDICT line, write it after the handover."
 )
 _HANDOVER_LINE = re.compile(r"^[\s*_`>#-]*HANDOVER[\s*_`]*:(.*)$", re.IGNORECASE)
-_VERDICT_LINE = re.compile(r"^[\s*_`>#-]*VERDICT\s*:(.*)$", re.IGNORECASE)
+# A quoted verdict (">") is someone else's and does not count.
+_VERDICT_LINE = re.compile(r"^[\s*_`#-]*VERDICT\s*:(.*)$", re.IGNORECASE)
 _CARRIED_FIELDS = (
     "profile",
     "name",
@@ -895,6 +897,11 @@ def note_text(note: dict) -> str:
     return f"### {note['step']} ({note['provider']})\n{note['text']}\n"
 
 
+def _own_words(text: str) -> str:
+    """An agent cannot pass its own claim off as a check that Centrale ran."""
+    return re.sub(r"(?i)check\s+run\s+by\s+centrale", "Check claimed by the agent", text)
+
+
 def _checks_text(row) -> str:
     """What the user's own checks said. The agents cannot run them."""
     return "\n".join(
@@ -914,7 +921,7 @@ def _context(task, rows) -> Context:
     notes, truncated = [], False
     room = remaining * 3 // 4 - len(_HANDOVERS_TITLE)
     for row in upstream(list(rows.values()), task["id"]):
-        parts = [handover(row["text"]), _checks_text(row)]
+        parts = [_own_words(handover(row["text"])), _checks_text(row)]
         if not (text := "\n".join(filter(None, parts))):
             continue
         note = {"step": row["id"], "provider": row["provider"], "text": text}
@@ -931,7 +938,7 @@ def _context(task, rows) -> Context:
     sent = {n["step"] for n in notes}
     for i, dep in enumerate(deps):
         allowance = remaining // (len(deps) - i)
-        raw = rows[dep]["text"]
+        raw = _own_words(rows[dep]["text"])
         rest, note = _split_handover(raw)
         if dep in sent and len(note) <= _MAX_HANDOVER_CHARS:
             raw = rest  # The whole handover is already above.
@@ -1271,10 +1278,10 @@ async def run(
                         continue
                     raise asyncio.CancelledError()
                 status, message, used, source, retryable = finished.result()
-                # Re-read cached input is a fraction of the price of fresh tokens and
-                # grows with every tool call, so budgets count only the rest.
-                cached = produced[key].pop("cached", 0)
-                charged = max(0, used - cached)
+                # Cached input is re-read on every tool call at about a tenth of the
+                # price of fresh input, so budgets count a tenth of it.
+                cached = min(used, produced[key].pop("cached", 0))
+                charged = used - cached + math.ceil(cached / 10)
                 for pool in scopes[key]:
                     pool.reconcile(task["limit"], charged)
                 row["charged"] += charged

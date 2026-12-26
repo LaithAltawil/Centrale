@@ -724,8 +724,15 @@ def test_checkpoint_resume_skips_completed_tasks(tmp_path, monkeypatch):
         # Resume succeeds and skips step-1
         invoked_ids.clear()
         fail_second = False
-        resumed = client.post(f"/api/runs/{key}/resume", json={"approved": True})
+        # The failed steps used up the budget, so more has to be allowed first.
+        refused = client.post(f"/api/runs/{key}/resume", json={"approved": True})
+        assert refused.status_code == 409 and "more to resume" in refused.text
+        assert client.get(f"/api/runs/{key}").json()["budget"] == first_run["budget"]
+        resumed = client.post(
+            f"/api/runs/{key}/resume", json={"approved": True, "add_tokens": 60_000}
+        )
         assert resumed.status_code == 200
+        assert resumed.json()["budget"] == first_run["budget"] + 60_000
         done = wait_for_run(client, key)
         assert done["status"] == "completed"
         assert invoked_ids == ["step-2"]

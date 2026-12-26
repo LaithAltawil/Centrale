@@ -55,7 +55,7 @@ def setup(tmp_path, monkeypatch):
     git(repo, "add", "a.txt")
     git(repo, "commit", "-m", "first")
     git(repo, "remote", "add", "origin", "https://github.com/octo/demo.git")
-    git(repo, "config", f"url.{bare.as_posix()}.insteadOf", "https://github.com/octo/demo.git")
+    git(repo, "config", "--global", f"url.{bare.as_posix()}.insteadOf", "https://github.com/octo/demo.git")
     git(repo, "branch", "feature/x")
 
     fake = tmp_path / "fake"
@@ -403,9 +403,9 @@ def test_fetch_only_moves_origin_refs(setup, tmp_path):
 
 def test_fetch_is_refused_or_explained(setup, tmp_path):
     repo, bare, _, _ = setup
-    git(repo, "config", "--remove-section", f"url.{bare.as_posix()}")
+    git(repo, "config", "--global", "--remove-section", f"url.{bare.as_posix()}")
     gone = (tmp_path / "gone").as_posix()
-    git(repo, "config", f"url.{gone}.insteadOf", "https://github.com/octo/demo.git")
+    git(repo, "config", "--global", f"url.{gone}.insteadOf", "https://github.com/octo/demo.git")
     with pytest.raises(github.GitHubError, match="Could not fetch from GitHub"):
         asyncio.run(github.fetch_origin(repo))
     git(repo, "remote", "set-url", "origin", bare.as_posix())

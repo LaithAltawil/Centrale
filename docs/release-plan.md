@@ -31,7 +31,7 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 
 | Item | Done when |
 | --- | --- |
-| Security review of everything that runs commands, writes files, pushes or imports | Independent review with no open high finding |
+| Security review of everything that runs commands, writes files, pushes or imports | Independent review with no open high finding. First review done on 2026-12-26: one high and four medium findings, fixed with tests. Signing in a separate build job is still open |
 | Restriction tests against the real tools | Each provider is refused when it tries to write in a read-only step, leave the folder or run a command |
 | Hostile repository test | Hidden instructions, links, hooks and settings in a repository change nothing |
 | Dependency audit | No known high problem that Centrale can reach |

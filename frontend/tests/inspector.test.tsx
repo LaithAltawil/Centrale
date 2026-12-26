@@ -353,7 +353,10 @@ describe("Inspector", () => {
     confirmDialogMock.mockResolvedValueOnce(true);
     fireEvent.click(screen.getByTestId("resume-run-btn"));
     await waitFor(() =>
-      expect(act).toHaveBeenCalledWith("resume", { approved: true }),
+      expect(act).toHaveBeenCalledWith("resume", {
+        approved: true,
+        add_tokens: 0,
+      }),
     );
 
     confirmDialogMock.mockResolvedValueOnce(false);

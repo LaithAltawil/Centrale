@@ -96,7 +96,7 @@ flowchart TB
 | **Planner** | Turns your choice into a graph of up to 64 steps, picks a model for each and refuses permissions you did not grant. The plan gets a fingerprint. If anything changes, you have to review it again |
 | **Shared brief** | The same goal, rules, project guide and saved notes for every model. Centrale writes it without using a model |
 | **Scheduler** | Starts every step whose earlier steps are finished. Up to 4 runs can be active at once |
-| **Budget** | Reserves tokens before a step starts, then replaces the reservation with what the tool reports. A run pauses if it cannot afford the next step |
+| **Budget** | Reserves tokens before a step starts, then replaces the reservation with what the tool reports. Cached input counts as a tenth. A run pauses if it cannot afford the next step. A step already running can go over, because its usage is only known afterwards |
 | **Private copies** | Each step gets a temporary Git worktree at the commit you previewed, with the changes of the steps before it. A setup command such as `npm ci` prepares it |
 | **Provider adapters** | Turn a step into each tool's official command line with explicit permissions, and its output into one activity feed |
 | **Checks** | Your own commands, such as `pytest` or `npm test`, run by Centrale without a shell from a fixed list of allowed programs |

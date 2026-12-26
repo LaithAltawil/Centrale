@@ -39,6 +39,10 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 
 ### Security
 
+- An agent can no longer make Centrale run a program by replacing the Git folder of its private copy.
+- Settings inside a repository can no longer start programs during a preview, export, fetch or push, or send a pull request's code to an address you were not shown.
+- Resuming a run keeps its token budget. Going past it needs your confirmation.
+- Text from agents and project files can no longer imitate Centrale's own check results or a review verdict.
 - Suspected secrets block an export until you confirm.
 - The database is copied before an upgrade, and a database from a newer version is not opened.
 - Licensed under MIT, with a list of third-party notices.

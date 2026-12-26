@@ -67,6 +67,11 @@ def test_round_trip(tmp_path, data):
 def test_listing_shows_modes_and_commands(tmp_path):
     dump(tmp_path, team("g", GRAPH))
     steps = list_files(tmp_path, RECORDS)[0]["steps"]
+    # A backup model is another company that would receive the code, so it is shown.
+    assert [(s.pop("duty"), s.pop("fallback_model")) for s in steps] == [
+        ("", "gpt-x"),
+        ("check it", ""),
+    ]
     assert steps == [
         dict(id="build", agent="a", mode="workspace-write", verify_commands=[["pytest", "-q"]]),
         dict(id="check", agent="b", mode="read-only", verify_commands=[]),

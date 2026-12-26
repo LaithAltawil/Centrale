@@ -621,8 +621,8 @@ def test_failure_after_an_answer_charges_reported_usage(error):
         raise exc
 
     rows = asyncio.run(
-        run([task("a", limit=80), task("b", limit=80)], 100, invoke, ignore)
+        run([task("a", limit=80), task("b", limit=80)], 101, invoke, ignore)
     )
     assert [(r["tokens"], r["source"]) for r in rows][0] == (30, "measured")
-    # 100 - (30 - 10) leaves room for the second task.
+    # 101 - (20 fresh + a tenth of 10 cached) leaves just enough for the second task.
     assert [r["status"] for r in rows] == ["failed", "failed"]

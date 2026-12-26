@@ -75,6 +75,8 @@ class SkillImportBody(BaseModel):
 class ResumeBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approved: StrictBool = False
+    # Tokens the user allows on top of the run's budget.
+    add_tokens: int = Field(default=0, ge=0, le=20_000_000, strict=True)
 
 
 class SteerBody(BaseModel):
@@ -320,7 +322,9 @@ def create_app(path=None):
 
     db = None
     probe = None
-    app = FastAPI(lifespan=lifespan, title="Centrale")
+    app = FastAPI(
+        lifespan=lifespan, title="Centrale", docs_url=None, redoc_url=None, openapi_url=None
+    )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")
@@ -1276,6 +1280,16 @@ def create_app(path=None):
                 raise HTTPException(409, "Run cannot be resumed from its current status")
             restore(run)
             todo = engine.unfinished(run["tasks"])
+            run.setdefault("spent", sum(t.get("tokens") or 0 for t in run["tasks"]))
+            left = run["budget"] + body.add_tokens - run["spent"]
+            needed = min((t["limit"] for t in run["tasks"] if t["id"] in todo), default=0)
+            if left < needed:
+                raise HTTPException(
+                    409,
+                    f"This run has used {run['spent']:,} of {run['budget']:,} tokens. "
+                    f"Allow at least {needed - left + body.add_tokens:,} more to resume.",
+                )
+            run["budget"] += body.add_tokens
             for task in run["tasks"]:
                 if task["id"] in todo:
                     task["status"] = "queued"
@@ -1283,7 +1297,7 @@ def create_app(path=None):
             run["status"] = "queued"
             run["result"] = ""
             db.save(run, "", "queued", {"resumed": True})
-            start(run, todo, run["budget"])
+            start(run, todo, left)
         notify()
         return run
 

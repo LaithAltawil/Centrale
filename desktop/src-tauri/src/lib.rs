@@ -96,7 +96,8 @@ pub fn build_backend_config(port: u16, token: String) -> BackendConfig {
 }
 
 fn dev_config() -> Option<BackendConfig> {
-    if std::env::var("CENTRALE_DEV_BACKEND").as_deref() != Ok("1") {
+    // Installed apps always start their own backend.
+    if !cfg!(debug_assertions) || std::env::var("CENTRALE_DEV_BACKEND").as_deref() != Ok("1") {
         return None;
     }
     let port = std::env::var("CENTRALE_PORT")

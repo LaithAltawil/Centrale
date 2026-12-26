@@ -72,9 +72,22 @@ def _read(path: Path) -> bytes:
     return data
 
 
+_MAX_DEPTH = 40
+_NESTED_LINE = re.compile(r"(?:[-?:][ \t]+){40}")
+_NOT_YAML = "The file is not valid YAML. Fix it and try again."
+
+
 def _parse(data: bytes) -> dict:
     try:
         text = data.decode("utf-8-sig")
+        # Deep nesting takes the parser minutes. Real files nest a few levels.
+        depth = 0
+        for char in text:
+            depth += (char in "[{") - (char in "]}")
+            if depth > _MAX_DEPTH:
+                raise ValueError("The file nests too deeply.")
+        if _NESTED_LINE.search(text):
+            raise ValueError("The file nests too deeply.")
         if any(
             isinstance(t, (yaml.tokens.AliasToken, yaml.tokens.AnchorToken))
             for t in yaml.scan(text)
@@ -83,8 +96,13 @@ def _parse(data: bytes) -> dict:
         document = yaml.safe_load(text)
     except UnicodeDecodeError as exc:
         raise ValueError("The file is not UTF-8 text.") from exc
-    except (yaml.YAMLError, RecursionError) as exc:
-        raise ValueError("The file is not valid YAML. Fix it and try again.") from exc
+    except ValueError as exc:
+        # Our own messages. The parser raises plain ValueErrors for odd values too.
+        if str(exc).startswith(("YAML anchors", "The file nests")):
+            raise
+        raise ValueError(_NOT_YAML) from exc
+    except Exception as exc:  # A bad tag can raise almost anything in the parser.
+        raise ValueError(_NOT_YAML) from exc
     if not isinstance(document, dict):
         raise ValueError("The file must contain a list of named fields.")
     return document
@@ -255,6 +273,8 @@ def list_files(root, records) -> list:
                         "mode": s["mode"],
                         # Shown exactly, because the user approves these commands.
                         "verify_commands": s.get("verify_commands", []),
+                        "duty": redact(s.get("duty", "")),
+                        "fallback_model": s.get("fallback_model", ""),
                     }
                     for s in document["steps"]
                 ],
