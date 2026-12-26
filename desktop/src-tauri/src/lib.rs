@@ -1,5 +1,6 @@
 mod backend;
 mod logging;
+mod quit;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,6 +41,8 @@ struct Shared {
     stopping: AtomicBool,
     stop_lock: Mutex<()>,
     tray: AtomicBool,
+    /// A quit is being decided or done; further requests are ignored.
+    quitting: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -262,6 +265,55 @@ fn hide_main_window(app: &AppHandle) {
     }
 }
 
+/// Quit, first asking if runs would be stopped. Returns at once: the work is off the UI thread.
+/// Only user actions come here, so an OS shutdown or logoff is never held up by the question.
+fn request_quit(app: &AppHandle) {
+    let shared = app.state::<Arc<Shared>>().inner().clone();
+    if shared.quitting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        let config = lock(&shared.config).clone();
+        let runs = config
+            .and_then(|config| {
+                let port = config.base_url.rsplit(':').next()?.parse().ok()?;
+                Some(quit::active_runs(port, &config.token, quit::QUERY_TIMEOUT))
+            })
+            .unwrap_or_default();
+        if runs.is_empty() {
+            quit(&app);
+            return;
+        }
+        let mut dialog = app
+            .dialog()
+            .message(quit::warning_text(&runs))
+            .title("Quit Centrale?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Stop and quit".into(),
+                "Keep running".into(),
+            ));
+        if let Some(window) = app.get_webview_window("main") {
+            if window.is_visible().unwrap_or(false) {
+                dialog = dialog.parent(&window);
+            }
+        }
+        // Closing the dialog counts as "Keep running".
+        dialog.show(move |stop| {
+            if stop {
+                quit(&app);
+                return;
+            }
+            shared.quitting.store(false, Ordering::SeqCst);
+            // Without a tray, hiding would strand the app, so the window just stays.
+            if shared.tray.load(Ordering::SeqCst) {
+                hide_main_window(&app);
+            }
+        });
+    });
+}
+
 fn quit(app: &AppHandle) {
     hide_main_window(app);
     let app = app.clone();
@@ -311,7 +363,7 @@ fn setup_tray(app: &tauri::App, logs: Arc<Logs>) -> tauri::Result<()> {
                     logs.shell.line(&format!("Could not open the logs folder: {err}"));
                 }
             }
-            "quit" => quit(app),
+            "quit" => request_quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -366,11 +418,13 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
-                // Without a tray the close goes through and the app exits.
+                api.prevent_close();
                 if app.state::<Arc<Shared>>().tray.load(Ordering::SeqCst) {
-                    api.prevent_close();
                     let _ = window.hide();
                     notify_hidden_once(app);
+                } else {
+                    // Without a tray, closing the window quits.
+                    request_quit(app);
                 }
             }
         })

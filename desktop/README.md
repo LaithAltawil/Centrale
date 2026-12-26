@@ -19,6 +19,8 @@ PyInstaller as a folder (`onedir`) and shipped through Tauri `bundle.resources`.
   backend gets stdin EOF and `SIGTERM` (parent-death signal), with a 15 s forced exit.
 - **Window:** closing hides to the tray (one-time notification); **Quit** in the tray exits. On
   Linux without a StatusNotifier host, closing quits.
+- **Quit warning:** if `GET /api/active-runs` lists runs, quitting first asks "Keep running" or
+  "Stop and quit". No answer within 2 s quits. OS shutdown and logoff are not intercepted.
 - **Data:** `%LOCALAPPDATA%\dev.centrale.desktop` or `~/.local/share/dev.centrale.desktop`.
 - **Logs:** `logs/shell.log` and `logs/backend.log` in the data folder, 1 MiB each with three
   old files. The token is redacted; backend log records omit arguments and exception text.
@@ -44,6 +46,13 @@ lifecycle test. With the MinGW Rust toolchain, add `src-tauri/target/debug` to `
 
 Ubuntu 22.04 or newer build packages: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 librsvg2-dev libxdo-dev libssl-dev patchelf file`.
+
+## Installer tests
+
+CI and release builds run `desktop/test_install.ps1` (Windows) or `desktop/test_install.sh`
+(Linux) on the built installers: install, check files and the backend, upgrade, uninstall, and
+check that user data survives. They install and remove software, so they refuse to run unless
+`CI=true`.
 
 ## Development mode
 

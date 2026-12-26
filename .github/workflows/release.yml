@@ -116,6 +116,14 @@ jobs:
           args=(build --bundles '${{ matrix.bundles }}')
           if [[ "$RUNNER_OS" == Windows ]]; then args+=(--config "$(cygpath -m "$RUNNER_TEMP")/signing.json"); fi
           npx --yes @tauri-apps/cli@2.13.1 "${args[@]}"
+      # The files published below are these, not the ones `test` built, so test them too.
+      - name: Installer test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./desktop/test_install.ps1
+      - name: Installer test (Linux)
+        if: runner.os == 'Linux'
+        run: bash desktop/test_install.sh
       - uses: actions/upload-artifact@v4
         with:
           name: centrale-${{ matrix.name }}

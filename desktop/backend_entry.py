@@ -16,6 +16,8 @@ from pathlib import Path
 DEFAULT_PORT = 8000
 LOOPBACK_HOST = "127.0.0.1"
 APP_DIR_NAME = "Centrale"
+# The installed app keeps its data here (identifier in src-tauri/tauri.conf.json).
+DESKTOP_IDENTIFIER = "dev.centrale.desktop"
 STDIN_SHUTDOWN_FLAG = "CENTRALE_STDIN_SHUTDOWN"
 # uvicorn drains requests for this long, then runs the FastAPI lifespan shutdown.
 DRAIN_SECONDS = 4
@@ -61,6 +63,12 @@ def resolve_data_dir(env: dict[str, str] | os._Environ[str] | None = None) -> Pa
         else Path.home() / ".local" / "share"
     )
     return base / APP_DIR_NAME
+
+
+def desktop_data_dir() -> Path:
+    """The folder the installed desktop app keeps its database in."""
+    source = {k: v for k, v in os.environ.items() if k != "CENTRALE_DATA_DIR"}
+    return resolve_data_dir(source).with_name(DESKTOP_IDENTIFIER)
 
 
 def parse_port(raw: str | None, default: int = DEFAULT_PORT) -> int:
@@ -239,6 +247,13 @@ def watch_stdin(on_eof) -> None:
     threading.Thread(target=read, name="stdin-watch", daemon=True).start()
 
 
+def _startup_error() -> str:
+    """Why the app did not start, such as a database that is in use."""
+    app = getattr(sys.modules.get("app.main"), "app", None)
+    reason = getattr(getattr(app, "state", None), "startup_error", "")
+    return reason or "The server stopped before it was ready."
+
+
 async def _serve(port: int) -> None:
     import asyncio
 
@@ -275,7 +290,7 @@ async def _serve(port: int) -> None:
             while not server.started:
                 if serve_task.done():
                     await serve_task
-                    raise RuntimeError("Uvicorn exited before becoming ready.")
+                    raise RuntimeError(_startup_error())
                 await asyncio.sleep(0.05)
             _emit_ready(actual_port)
             await serve_task
@@ -287,8 +302,27 @@ async def _serve(port: int) -> None:
                 await serve_task
 
 
-def main() -> int:
+def run_cli(argv: list[str]) -> int:
+    """`centrale-backend cli ...`: the command line, on the desktop app's data."""
+    if is_frozen() and not (
+        os.environ.get("CENTRALE_DATA_DIR", "").strip()
+        or os.environ.get("CENTRALE_DB", "").strip()
+    ):
+        os.environ["CENTRALE_DATA_DIR"] = str(desktop_data_dir())
+    _configure_logging()
+    _configure_import_path(resolve_bundle_root())
+
+    from app.cli import main as cli_main
+
+    return cli_main(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
     import asyncio
+
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["cli"]:
+        return run_cli(argv[1:])
 
     try:
         port = parse_port(os.environ.get("CENTRALE_PORT"))
@@ -302,6 +336,9 @@ def main() -> int:
         return 0
     except KeyboardInterrupt:
         return 130
+    except SystemExit:  # uvicorn exits like this when the app cannot start.
+        _emit_error(_startup_error())
+        return 1
     except Exception as exc:  # noqa: BLE001
         _emit_error(str(exc))
         return 1
