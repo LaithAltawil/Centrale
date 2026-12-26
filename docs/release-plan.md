@@ -57,8 +57,8 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | Public builds accept API keys only for Claude and Codex | A test on the packaged app proves it |
 | Licence and third-party notices | Both are inside the installers and in the repository |
 | Disclaimer | In the README, the app and the release notes |
-| The name | "Centrale" is checked in the trademark registers of the main markets. A quick search found no developer tool with this name, which is not a legal check |
-| App identifier | `dev.centrale.desktop` is confirmed or changed **before the beta**. Changing it later separates users from their data |
+| The name | Decided on 2026-12-26: it stays Centrale. Still open: "Centrale" is checked in the trademark registers of the main markets. A quick search found no developer tool with this name, which is not a legal check |
+| App identifier | `dev.centrale.desktop`, decided on 2026-12-26. It must not change after the beta, because that separates users from their data |
 
 ## Gate 5: the project is ready for people
 
@@ -88,7 +88,6 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 **Only the owner can do these**
 
 - Judge the logo, the look and the wording.
-- Decide the name and the app identifier.
 - Ask Anthropic and OpenAI about subscriptions. The text is in the provider policy.
 - Find testers, including one on Linux.
 - Apply for signing.
