@@ -1,0 +1,30 @@
+name: Provider request
+description: Ask for another AI coding tool
+labels: [provider]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste API keys or tokens.** A tool is added only if its maker's terms allow this use. See the [provider policy](https://github.com/LaithAltawil/Centrale/blob/dev/docs/provider-policy.md).
+  - type: input
+    id: name
+    attributes:
+      label: Tool name and website
+    validations:
+      required: true
+  - type: textarea
+    id: terms
+    attributes:
+      label: Terms
+      description: Link to the maker's text that allows another program to run the tool, and quote the sentence.
+    validations:
+      required: true
+  - type: textarea
+    id: technical
+    attributes:
+      label: Command line support
+      description: Does it run without a terminal, give JSON output and have a read-only mode?
+  - type: textarea
+    id: strength
+    attributes:
+      label: What is it good at
