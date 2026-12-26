@@ -476,6 +476,8 @@ def carried(task: dict) -> dict:
     checkpoint = {"status": "completed", "output": text}
     if task.get("patch"):
         checkpoint["patch"] = task["patch"]
+    if task.get("verifiers"):
+        checkpoint["verifier"] = task["verifiers"]
     return checkpoint
 
 
@@ -904,10 +906,11 @@ def _own_words(text: str) -> str:
 
 def _checks_text(row) -> str:
     """What the user's own checks said. The agents cannot run them."""
+    checks = row.get("verifiers") or row.get("verifier")
     return "\n".join(
         f"Check run by Centrale: {' '.join(v['argv'])} "
         + ("passed" if v.get("passed") is True else "failed")
-        for v in row.get("verifiers") or []
+        for v in (checks if isinstance(checks, list) else [])
     )
 
 
@@ -1000,6 +1003,8 @@ async def _attempt(invoke, task, context, artifacts: dict, shared: int = 0):
             raise TypeError("Provider returned non-text output")
         if isinstance(result.get("patch"), str):
             artifacts["patch"] = result["patch"]
+        if isinstance(result.get("verifiers"), list):
+            artifacts["verifiers"] = result["verifiers"]
         cached = result.get("cached_tokens")
         if type(cached) is int and cached > 0:
             artifacts["cached"] = cached

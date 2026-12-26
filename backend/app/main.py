@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,7 @@ from . import (
     providers,
     registry,
     runtimes,
+    updates,
     workflow_files,
     workspace,
 )
@@ -214,6 +216,19 @@ def _result(tasks: list[dict], stopped: str) -> str:
     return text
 
 
+def _missing_module(result: dict) -> str:
+    """Tests that cannot start say nothing about the change, so name the reason."""
+    found = re.search(
+        r"No module named '?([A-Za-z_][\w.]{0,60})", result.get("stderr", "")[-4000:]
+    )
+    if not found:
+        return ""
+    return (
+        f". Python could not find {found[1]}. If the project needs it, install it with "
+        "the project's setup command."
+    )
+
+
 def _export_problem(row: dict, task_id: str) -> str:
     checks = row.get("verifiers") or row.get("verifier") or []
     if any(check.get("passed") is False for check in checks):
@@ -365,6 +380,16 @@ def create_app(path=None):
     @app.get("/api/health")
     async def health():
         return {"ok": True, "version": _VERSION}
+
+    @app.get("/api/updates")
+    async def check_updates():
+        """Asks GitHub for the newest release. Only runs when the user wants it."""
+        try:
+            return await asyncio.to_thread(updates.check, _VERSION)
+        except (OSError, RuntimeError, ValueError):
+            raise HTTPException(
+                502, "Could not reach GitHub to look for a new version. Try again later."
+            ) from None
 
     @app.websocket("/ws")
     async def socket(ws: WebSocket):
@@ -998,11 +1023,14 @@ def create_app(path=None):
                                 verifier=verifiers,
                             )
                             raise RuntimeError(
-                                providers.redact(f"Verification failed: {' '.join(argv)}")
+                                providers.redact(
+                                    f"Verification failed: {' '.join(argv)}"
+                                    + _missing_module(v_result)
+                                )
                             )
                     artifacts["verifiers"] = verifiers
                     task_artifacts[task_id] = artifacts
-                    return {**result, "patch": diff["patch"]}
+                    return {**result, "patch": diff["patch"], "verifiers": verifiers}
                 return result
 
         receipts: dict[str, dict] = {}
@@ -1422,6 +1450,7 @@ def create_app(path=None):
         branch_name: str,
         allow_secrets: bool = False,
         allow_failed: bool = False,
+        message: str = "",
     ) -> dict:
         """Check and export one step. The caller has the user's approval."""
         run = get_run(key)
@@ -1484,6 +1513,7 @@ def create_app(path=None):
                 patch,
                 branch_name,
                 [(tid, patch_of(tid)) for tid in chain],
+                message,
             )
         except ValueError as exc:
             raise HTTPException(400, providers.redact(str(exc))) from None
@@ -1516,7 +1546,12 @@ def create_app(path=None):
         except github.GitHubError as exc:
             raise ValueError(str(exc)) from None
         exported = await export_change(
-            key, task_id, body.branch_name, body.allow_secrets, body.allow_failed
+            key,
+            task_id,
+            body.branch_name,
+            body.allow_secrets,
+            body.allow_failed,
+            body.title.strip(),
         )
         branch = exported["branch"]
         try:

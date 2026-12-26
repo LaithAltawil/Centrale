@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 
 import pytest
 from test_api import client_for, init_git_repo, install_providers, wait_for_run
@@ -214,3 +215,27 @@ def test_later_steps_learn_what_the_checks_said():
     context = engine._context(made["s1"], made)
     assert "Check run by Centrale: pytest -q passed\n" in context
     assert "Check run by Centrale: ruff check failed" in context.handovers[0]["text"]
+
+
+@pytest.mark.parametrize("code", ["pass", "import not_there_xyz"])
+def test_a_real_run_passes_check_results_on(tmp_path, monkeypatch, code):
+    repo = init_git_repo(tmp_path / "repo")
+    commit(repo, AGENTS="Use tabs.")
+    prompts = []
+    install_providers(monkeypatch, extra_execute=talker(prompts, ["approve"]))
+    with client_for(tmp_path / "c.db") as client:
+        project = {
+            "name": "App",
+            "workspace": str(repo),
+            "checks": [[sys.executable, "-c", code]],
+        }
+        client.put("/api/projects/app", json=project).raise_for_status()
+        run = run_it(
+            client, repo, target="custom-dag", project="app", dag=DAG, reviewer=""
+        )
+    if code == "pass":
+        assert "Check run by Centrale" not in prompts[1]
+        assert f"Check run by Centrale: {sys.executable} -c pass passed" in prompts[2]
+    else:
+        assert len(prompts) == 2
+        assert "Python could not find not_there_xyz." in row(run, "code")["error"]

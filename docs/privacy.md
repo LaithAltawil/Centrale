@@ -1,6 +1,6 @@
 # Privacy
 
-Centrale has no account, no server of its own, no telemetry and no update check. The app listens only on `127.0.0.1`. It still sends your work to the providers you choose, because that is how they answer.
+Centrale has no account, no server of its own, no telemetry, and it looks for a new version only if you ask it to. The app listens only on `127.0.0.1`. It still sends your work to the providers you choose, because that is how they answer.
 
 ## What leaves your computer
 
@@ -12,6 +12,7 @@ Centrale has no account, no server of its own, no telemetry and no update check.
 | GitHub | A request for open issues and pull requests, through your own `gh` | When you open the Repository page or the issue picker |
 | GitHub | A fetch from `origin` | When you ask for it |
 | GitHub | One new branch and a draft pull request with the title and text you see | Only after you confirm |
+| GitHub | A request for the public list of Centrale releases | Only when you click "Check for a new version", or when the app opens if you turned that on |
 | npm registry or Google's download servers | A request for a provider tool | Only when you ask Centrale to install it |
 
 Your setup command and checks are your own programs. They can use the network, for example `npm ci` downloads packages.
@@ -28,7 +29,7 @@ Suspected secrets are redacted from tool output and error messages, and block an
 | Database copies made before an upgrade | Next to `data.db`, named `data.db.backup-v...` |
 | Logs (errors and status, without the access token) | `logs` in the same folder, 1 MiB per file with three older files |
 | Tools you asked Centrale to install | `runtimes` in the same folder |
-| Theme and the issue a run started from | The app window's browser storage |
+| Theme, whether to look for new versions, and the issue a run started from | The app window's browser storage |
 | Temporary copies of your repository | The system temporary folder, removed after use |
 | Exported branches and `.centrale` workflow files | Your repository, only when you ask |
 

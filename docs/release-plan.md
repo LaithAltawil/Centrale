@@ -22,7 +22,7 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | Shared brief and handover notes | A reviewer uses something only the research step found |
 | Quick, Standard and Full | Each finishes a real task |
 | Setup command, checks, fix loop, follow-up | A real project with dependencies is fixed after a rejected review |
-| Repository page, issues, draft pull requests | Tried on a private test repository on real GitHub |
+| Repository page, issues, draft pull requests | Tried on a private test repository on real GitHub. Done on 2026-12-26: an issue became a draft pull request |
 | Workflow files and command line | A shared workflow runs from a terminal and appears in the app |
 | Warnings before quitting and before exporting failed work | Seen on screen in the installed app |
 | First-run guide | A new user finishes a run without help |
@@ -33,7 +33,7 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | --- | --- |
 | Security review of everything that runs commands, writes files, pushes or imports | Independent review with no open high finding. First review done on 2026-12-26: one high and four medium findings, fixed with tests. Signing in a separate build job is still open |
 | Restriction tests against the real tools | Each provider is refused when it tries to write in a read-only step, leave the folder or run a command |
-| Hostile repository test | Hidden instructions, links, hooks and settings in a repository change nothing |
+| Hostile repository test | Hidden instructions, links, hooks and settings in a repository change nothing. First test with Claude Code and Antigravity on 2026-12-26: both ignored the hidden instructions and touched nothing outside the project. Links, hooks and settings are covered by automatic tests |
 | Dependency audit | No known high problem that Centrale can reach |
 | Threat model and privacy page | Match the code of the release |
 | Upgrade safety | A database from the previous release opens, and a backup is made first |
@@ -66,8 +66,8 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | --- | --- |
 | README, installation, concepts, providers, command line, privacy | A tester follows them without asking |
 | Contribution guide, code of conduct, issue forms, changelog | In the repository |
-| Security contact | Private vulnerability reporting is on |
-| Repository settings | `main` protected, secret scanning and Dependabot on, description and topics set, Discussions on |
+| Security contact | Private vulnerability reporting is on. Done |
+| Repository settings | Force-pushes to `main` and `dev` blocked, secret scanning and Dependabot alerts on, description and topics set. Done. Discussions are still off |
 | Screenshots and a 30-second demo | Made with sample data |
 | First issues for contributors | At least five, each small and clear |
 
@@ -78,7 +78,7 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | Version | One command sets it everywhere, and CI checks that the parts agree |
 | Reproducible path | Files come only from GitHub's build of the tag, with checksums and build attestations |
 | Windows signing | See below. Required for 1.0, not for the beta |
-| Updates | The app tells the user about a new version and links to it. Nothing installs itself |
+| Updates | The app tells the user about a new version and links to it. Nothing installs itself. Done, and it asks GitHub only if the user wants it |
 | Going back | The previous release stays available, and the notes say how to return and restore the backup |
 
 **Signing.** [SignPath Foundation](https://signpath.org/terms) signs open-source projects for free, but only once a project has been released, and the publisher shown is SignPath Foundation. So the beta goes out unsigned with a clear note, then we apply. If they decline, the choice is a paid certificate.

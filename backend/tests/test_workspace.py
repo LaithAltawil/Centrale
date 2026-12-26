@@ -347,11 +347,13 @@ async def test_export_branch_clean_and_rejects_duplicate(repo):
         diff_data = await capture_diff(cwd)
 
     exported = await export_branch(
-        str(repo), base_rev, diff_data["patch"], "feat/exported-patch"
+        str(repo), base_rev, diff_data["patch"], "feat/exported-patch", None, "Fix the file"
     )
     assert exported["branch"] == "feat/exported-patch"
     assert exported["base_revision"] == base_rev
     assert exported["commit"] != base_rev
+    title = git(repo, "log", "-1", "--format=%s", exported["commit"])
+    assert title.decode().strip() == "Fix the file"
 
     # User HEAD, branch, working tree, and worktrees remain untouched
     assert git(repo, "rev-parse", "HEAD").decode().strip() == original_head

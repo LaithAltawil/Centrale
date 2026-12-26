@@ -12,6 +12,7 @@ import { issueObjective, rememberIssue } from "../features/composer/issue";
 import { defaults } from "../features/library/defaults";
 import type { StrengthDrafts } from "../features/strengths/Strengths";
 import ProviderPanel from "../features/providers/ProviderPanel";
+import { UpdateNotice, UpdateSettings } from "../features/updates/Updates";
 import SessionList from "../features/sessions/SessionList";
 import ErrorBoundary from "./ErrorBoundary";
 import Navigation, { SubNavigation } from "./Navigation";
@@ -181,6 +182,7 @@ export default function App() {
         <section className="stack">
           <SubNavigation page={page} navigate={navigate} />
           <ErrorState message={offline || error} />
+          <UpdateNotice />
           <ErrorBoundary>
             {!state && !offline && <p role="status">Starting Centrale…</p>}
             {state && (
@@ -273,11 +275,14 @@ export default function App() {
                   />
                 )}
                 {page === "providers" && (
-                  <ProviderPanel
-                    providers={state.providers}
-                    busy={busy}
-                    post={post}
-                  />
+                  <>
+                    <ProviderPanel
+                      providers={state.providers}
+                      busy={busy}
+                      post={post}
+                    />
+                    <UpdateSettings />
+                  </>
                 )}
               </>
             )}

@@ -903,6 +903,7 @@ def _export_branch_sync(
     patch_text: str,
     branch_name: str,
     upstream: list[tuple[str, str]],
+    message: str,
 ) -> dict:
     _validate_branch_name(branch_name)
     if not isinstance(patch_text, str) or not patch_text.strip():
@@ -912,7 +913,7 @@ def _export_branch_sync(
         for task_id, patch in upstream
         if patch
     ]
-    commits.append((patch_text, "Centrale exported patch"))
+    commits.append((patch_text, message or "Centrale exported patch"))
     if any(len(patch.encode("utf-8")) > _MAX_PATCH_BYTES for patch, _ in commits):
         raise ValueError("Patch text exceeds 2 MiB limit")
 
@@ -955,6 +956,7 @@ async def export_branch(
     patch_text: str,
     branch_name: str,
     upstream: list[tuple[str, str]] | None = None,
+    message: str = "",
 ) -> dict:
     return await _finish(
         _export_branch_sync,
@@ -963,6 +965,7 @@ async def export_branch(
         patch_text,
         branch_name,
         upstream or [],
+        message,
     )
 
 

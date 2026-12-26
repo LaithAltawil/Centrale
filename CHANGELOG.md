@@ -19,6 +19,7 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 - Command line: start and inspect runs from a terminal or CI.
 - Remaining allowance for the tools that report it, and token usage charts.
 - Linux packages (`.deb` and AppImage) next to the Windows installer.
+- Look for a new version from Settings, or each time Centrale opens if you turn that on. It only links to the release.
 - Logs, with "Open logs folder" in the tray menu.
 
 ### Changed
@@ -26,6 +27,9 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 - New logo and a redesigned interface.
 - Later steps now see the code changes of the steps before them, so a reviewer reviews the real change.
 - Released builds use API keys for Claude Code and Codex. Claude subscriptions and ChatGPT logins are not supported.
+- A step now learns which of your checks passed or failed in the steps before it.
+- A check that cannot start because a Python package is missing says which one.
+- The commit in a draft pull request carries the title you gave it.
 - Exporting a result with failed or unfinished checks needs a second confirmation.
 - Quitting while runs are active asks first.
 
