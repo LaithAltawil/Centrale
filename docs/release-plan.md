@@ -68,7 +68,7 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | Contribution guide, code of conduct, issue forms, changelog | In the repository |
 | Security contact | Private vulnerability reporting is on. Done |
 | Repository settings | Force-pushes to `main` and `dev` blocked, secret scanning and Dependabot alerts on, description and topics set. Done. Discussions are still off |
-| Screenshots and a 30-second demo | Made with sample data |
+| Screenshots and a 30-second demo | Made with sample data. Done, shown in the README |
 | First issues for contributors | At least five, each small and clear |
 
 ## Gate 6: the release can be trusted

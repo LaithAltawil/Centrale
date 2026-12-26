@@ -291,7 +291,7 @@ describe("Home with auto agents", { timeout: 20000 }, () => {
       backend.find("POST", "preview").at(-1)!.body as {
         dag: Record<string, unknown>[];
       };
-    expect(sent()).toMatchObject({ target: "custom-dag", allow_write: false });
+    expect(sent()).toMatchObject({ target: "custom-dag", allow_write: false, fix_rounds: 0 });
     expect(sent().dag.map((n) => [n.id, n.agent, n.mode])).toEqual([
       ["research", "agent-researcher", "read-only"],
       ["code", "agent-developer", "read-only"],
@@ -304,7 +304,8 @@ describe("Home with auto agents", { timeout: 20000 }, () => {
     await waitFor(() =>
       expect(backend.find("POST", "preview")).toHaveLength(2),
     );
-    expect(sent()).toMatchObject({ allow_write: true });
+    // A rejected review goes back to the writer once.
+    expect(sent()).toMatchObject({ allow_write: true, fix_rounds: 1 });
     expect(sent().dag[1]).toMatchObject({
       mode: "workspace-write",
       deps: ["research"],

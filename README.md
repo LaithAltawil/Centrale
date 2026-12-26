@@ -27,6 +27,10 @@ It works with Claude Code, OpenAI Codex, Google Antigravity and OpenCode, on you
 
 > **Status:** in development. No installer has been published yet, but you can [run it from source](docs/installation.md#developer-setup).
 
+![Demo: an objective goes to three models, the reviewer asks for a missing test, the writer adds it, and the change is ready to review](docs/screenshots/demo.gif)
+
+<p align="center"><sub>The real app with a sample project. The AI answers are simulated.</sub></p>
+
 ![The Strengths page: an order of models for each kind of work, next to your own results](docs/screenshots/strengths.png)
 
 ## Why Centrale

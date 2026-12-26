@@ -194,6 +194,7 @@ export function useComposer(state: AppState | undefined) {
       base.target = "custom-dag";
       base.allow_write = editing;
       base.dag = lineup.map((step) => step.node);
+      base.fix_rounds = editing ? 1 : 0;
     }
     return base;
   }

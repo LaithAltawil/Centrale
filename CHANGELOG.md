@@ -27,6 +27,7 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 - New logo and a redesigned interface.
 - Later steps now see the code changes of the steps before them, so a reviewer reviews the real change.
 - Released builds use API keys for Claude Code and Codex. Claude subscriptions and ChatGPT logins are not supported.
+- "Best of each" sends rejected work back to the writer once, like Standard.
 - A step now learns which of your checks passed or failed in the steps before it.
 - A check that cannot start because a Python package is missing says which one.
 - The commit in a draft pull request carries the title you gave it.
