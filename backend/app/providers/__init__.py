@@ -100,12 +100,19 @@ async def _probe(name, *, use_cache: bool = True):
         row.update(auth="missing", details="CLI not found on PATH.")
     if not binary or adapter.blocked:
         return row
-    try:
-        status = await asyncio.wait_for(
-            adapter.auth_status(binary, _run), adapter.probe_timeout
-        )
-    except (OSError, TimeoutError, RuntimeError):
-        row.update(details="CLI status check failed or timed out.")
+    status = None
+    for _ in range(2):
+        try:
+            status = await asyncio.wait_for(
+                adapter.auth_status(binary, _run), adapter.probe_timeout
+            )
+            break
+        except TimeoutError:
+            details = "took too long to answer. Your computer may be busy."
+        except (OSError, RuntimeError):
+            details = "did not start correctly."
+    if status is None:
+        row.update(details=f"{adapter.label} {details} Check again in a moment.")
         return row
     row.update(
         auth=status.auth,

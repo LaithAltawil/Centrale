@@ -35,7 +35,8 @@ class Adapter:
     blocked: str = ""  # A reason here means the provider can never run.
     managed = True  # Centrale can install and update this CLI itself.
     cache_probe = False
-    probe_timeout = 12
+    # A first start can be slow while the computer is busy or scans the program.
+    probe_timeout = 30
     probe_before_run = False  # Check sign-in, policy and version before spending.
     model_pattern = common._MODEL
     check_always = False  # Read events even when nobody listens to them.

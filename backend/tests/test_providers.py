@@ -466,3 +466,14 @@ def test_antigravity_reports_tokens_read_from_cache():
     answer = p.ADAPTERS["agy"].result(0, line, "")
     assert answer["tokens"] == 57407 and answer["input_tokens"] == 55187
     assert answer["cached_tokens"] == 22680
+
+
+@pytest.mark.parametrize("failures, ready", [(1, True), (2, False)])
+def test_a_slow_sign_in_check_is_tried_twice(monkeypatch, failures, ready):
+    answers = [TimeoutError()] * failures + [(0, "Logged in using an API key", "")]
+    monkeypatch.setattr(p, "_binary", lambda name: ["codex"])
+    monkeypatch.setattr(p, "_run", AsyncMock(side_effect=answers))
+    row = asyncio.run(p._probe("codex", use_cache=False))
+    assert row["available"] is ready
+    if not ready:
+        assert "Codex took too long to answer" in row["details"]
