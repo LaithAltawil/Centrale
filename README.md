@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Run your AI coding tools as one team, on your own computer.</strong></p>
+<p align="center"><strong>Every model has a strength. Put each one to work where it is best.</strong></p>
 
 <p align="center">
   <a href="https://github.com/LaithAltawil/Centrale/actions/workflows/ci.yml"><img alt="Build and test" src="https://github.com/LaithAltawil/Centrale/actions/workflows/ci.yml/badge.svg?branch=dev"></a>
@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="#why-centrale">Why</a> ·
   <a href="#how-the-harness-works">How it works</a> ·
   <a href="#install">Install</a> ·
   <a href="#providers">Providers</a> ·
@@ -20,110 +21,122 @@
   <a href="docs/roadmap.md">Roadmap</a>
 </p>
 
-Centrale is a free desktop app for Windows and Linux. You describe a result, and it runs Claude Code, OpenAI Codex, Google Antigravity and OpenCode as a team: one agent writes the change, your tests check it, and another agent reviews it. Each agent works on its own copy of your Git repository. You decide what gets exported, and always to a new branch.
+Centrale is a free desktop app for Windows and Linux. You say which AI model you trust for research, code, review and other work. Centrale sends each step to the right one, gives them all the same context, and checks the result with your own tests.
+
+It works with Claude Code, OpenAI Codex, Google Antigravity and OpenCode, on your computer and your Git repositories.
 
 > **Status:** in development. No installer has been published yet, but you can [run it from source](docs/installation.md#developer-setup).
 
-![A Centrale run: the steps on the left, the selected step's code changes on the right](docs/screenshots/run.png)
+![The Strengths page: an order of models for each kind of work, next to your own results](docs/screenshots/strengths.png)
+
+## Why Centrale
+
+Models are good at different things, and the best one for a job changes every few months. Using several by hand means copying text between tools, and each one starts without knowing what the others found.
+
+| | What Centrale does |
+| --- | --- |
+| **You choose who does what** | Put models in order for nine kinds of work: research, planning, code, tests, review, docs, design, security and data. Add your reason. The starting order is only a suggestion |
+| **The right model gets the step** | Agents set to Auto use your first choice for that work. If it is not available, the next one takes over, and the plan tells you before anything starts |
+| **They all know the same things** | Every model gets the same brief and leaves short handover notes for the steps after it. You can read exactly what each one was told |
+| **Results are proven** | Your tests decide whether a step passed, not the agent. A second model can review the work and send it back |
+| **Your experience counts** | Centrale shows how each model did on your own projects. It may suggest a new order, but never changes yours |
 
 ## What a run looks like
 
-1. **Describe the result** and pick a Git repository.
-2. **Choose a team.** Use a preset, let Centrale suggest one, or build your own workflow.
-3. **Review the plan.** You see every step, its permissions and the token budget before anything starts.
-4. **Watch it work.** Follow the output live, answer approval requests, and send notes to a step.
-5. **Export the result** to a new branch. Your checked-out branch is never changed.
+1. **Describe the result**, or start from a GitHub issue.
+2. **Pick a size.** Quick is one agent and your checks. Standard adds a reviewer. Full is a team, such as **Best of each**: your best researcher, then your best coder, then your best reviewer.
+3. **Review the plan.** You see each step, the model and why it was chosen, permissions, checks and the token limit.
+4. **Watch it work.** Follow the line map live, answer approval requests and send notes.
+5. **Follow up.** Comment on a changed line, and an agent continues from there.
+6. **Export** to a new branch or open a draft pull request. Your own branch is never changed.
+
+![A run drawn as a line map, with the steps and the selected step's changes](docs/screenshots/run.png)
 
 ## How the harness works
 
-A coding tool on its own is one agent in one folder. The harness is everything Centrale puts around it: who does what, in which order, with which permissions, on which copy of the code, at what cost, and what has to be true before the result counts.
+A coding tool on its own is one agent in one folder. The harness is everything Centrale puts around it: who does what, in which order, with which model and permissions, on which copy of the code, at what cost, and what has to be true before the result counts. New to these words? See [concepts](docs/concepts.md).
 
 ```mermaid
 flowchart TB
-    you(["You describe a result and pick a Git repository"])
-    library[/"Library: roles, skills, teams, project rules"/]
-    planner["<b>Planner</b><br/>builds the steps, checks permissions and budget"]
+    you(["You describe a result"])
+    strengths[/"<b>Strengths</b><br/>your order of models<br/>for each kind of work"/]
+    library[/"<b>Library</b><br/>roles, skills, teams,<br/>project rules"/]
+    planner["<b>Planner</b><br/>builds the steps and picks a model for each"]
     approve{"You approve<br/>the exact plan"}
-
-    subgraph step ["Every step, in parallel where possible"]
-        direction TB
-        gate["<b>Scheduler</b><br/>earlier steps done? approval given? budget left?"]
-        copy["<b>Private copy of the code</b><br/>pinned commit + changes from earlier steps"]
-        adapter["<b>Provider adapter</b><br/>sets read-only or edit permissions"]
-        tools[["Claude Code · Codex · Antigravity · OpenCode"]]
-        diff["<b>Capture changes</b><br/>path rules and secret scan"]
-        verify{"<b>Your checks</b><br/>tests, linters"}
-        gate --> copy --> adapter --> tools --> diff --> verify
-        verify -->|"failed: try again<br/>if retries are left"| gate
-    end
-
-    store[("<b>Local database</b><br/>saves progress, activity and usage,<br/>so a run can resume")]
-    review(["You review the changes"])
-    branch["New Git branch<br/>never merged or pushed for you"]
+    copy["<b>Private copy of the code</b><br/>changes so far, then your setup command"]
+    brief[/"<b>Shared brief and handover notes</b><br/>the same facts for every model"/]
+    tools[["<b>The model you trust for this job</b><br/>Claude Code · Codex · Antigravity · OpenCode"]]
+    verify{"<b>Your checks</b><br/>tests, path rules,<br/>secret scan"}
+    review{"<b>Review</b><br/>by another agent"}
+    result(["You read and comment"])
+    branch["New branch or draft pull request<br/>never merged for you"]
+    learned[("<b>Your results</b><br/>which model did well<br/>at which work")]
 
     you --> planner
+    strengths --> planner
     library --> planner
-    planner --> approve --> gate
-    verify -->|"passed, all steps done"| review -->|"you export"| branch
-    step <-.-> store
+    planner --> approve --> copy --> tools
+    brief --> tools
+    tools --> verify
+    verify -->|"failed: try again"| copy
+    verify -->|passed| review
+    review -->|"asks for changes"| copy
+    review -->|approves| result
+    result -->|"follow up"| copy
+    result -->|"you export"| branch
+    review -.-> learned
 ```
 
 ### The parts
 
 | Part | What it does |
 | --- | --- |
-| **Library** | 38 editable roles, 20 skills (short reusable instructions) and 7 preset teams. A project adds its own rules and limits which roles may be used. |
-| **Planner** | Turns a team into a graph of up to 64 steps and rejects loops, unknown steps and permissions you did not grant. The plan gets a fingerprint. If anything changes, you have to review it again. |
-| **Scheduler** | Starts every step whose earlier steps are finished, so independent work runs in parallel. Up to 4 runs can be active at once. |
-| **Budget** | Reserves tokens before a step starts, then replaces the reservation with what the tool reports. A run that cannot afford its next step pauses instead of overspending on it. |
-| **Private copies** | Each step gets a temporary Git worktree at the commit you previewed, plus the changes from the steps it depends on. That is how a reviewer sees the writer's code. |
-| **Provider adapters** | Translate one step into each tool's official command line, with read-only or edit permissions set explicitly, and turn its output into one common activity feed. |
-| **Checks** | Your own commands, such as `pytest` or `npm test`, run without a shell from a fixed list of allowed programs. A step fails if its check fails, whatever the agent claims. |
-| **Local database** | Stores progress after every step. If a run is interrupted, resume it and finished steps are not paid for again. |
-| **Export** | Rebuilds the change on the original commit and saves it as a new branch. Suspected secrets block the export until you confirm. |
+| **Strengths** | Your order of models for each kind of work, your reason, and the results so far |
+| **Library** | Editable roles, skills (short reusable instructions) and preset teams. A project adds its own rules and limits which roles may be used |
+| **Planner** | Turns your choice into a graph of up to 64 steps, picks a model for each and refuses permissions you did not grant. The plan gets a fingerprint. If anything changes, you have to review it again |
+| **Shared brief** | The same goal, rules, project guide and saved notes for every model. Centrale writes it without using a model |
+| **Scheduler** | Starts every step whose earlier steps are finished. Up to 4 runs can be active at once |
+| **Budget** | Reserves tokens before a step starts, then replaces the reservation with what the tool reports. A run pauses if it cannot afford the next step |
+| **Private copies** | Each step gets a temporary Git worktree at the commit you previewed, with the changes of the steps before it. A setup command such as `npm ci` prepares it |
+| **Provider adapters** | Turn a step into each tool's official command line with explicit permissions, and its output into one activity feed |
+| **Checks** | Your own commands, such as `pytest` or `npm test`, run by Centrale without a shell from a fixed list of allowed programs |
+| **Reviews** | End with a clear verdict. "Changes" can send the work back for a limited number of rounds. An unclear answer never counts as approval |
+| **Local database** | Saves progress after every step, so an interrupted run can continue |
+| **Export** | Rebuilds the change on the original commit as a new branch. Suspected secrets and failed checks each need a second confirmation |
 
-### One step, from start to finish
+## Your repository as a line map
 
-```mermaid
-stateDiagram-v2
-    state "Needs approval" as Approval
-    [*] --> Waiting
-    Waiting --> Approval: approval required
-    Waiting --> Running: ready
-    Waiting --> Paused: budget too low
-    Waiting --> Blocked: earlier step failed
-    Approval --> Running: you approve
-    Approval --> Rejected: you reject
-    Running --> Finished: checks passed
-    Running --> Retrying: failed, retries left
-    Retrying --> Running
-    Running --> Paused: provider limit
-    Running --> Failed: no retries left
-    Finished --> [*]
-```
+The Repository page draws your Git history like a railway map: branches are tracks, commits are stations and merges are junctions. Branches made by Centrale are yellow and link to their run. Beside it are the open pull requests and issues.
 
-A retry can switch to a fallback model you chose. Paused, failed and cancelled runs can be resumed from the last finished step.
+![The Repository page with the history drawn as a line map](docs/screenshots/repository.png)
 
-## See what you have left
+The history works without GitHub. Issues and pull requests use GitHub's own `gh` tool with your sign-in, which Centrale never reads.
 
-The sidebar shows the limit closest to running out for each tool. **Settings → Usage** shows all of them, with reset times, next to the tokens used through Centrale.
+## Use fewer tokens
 
-![The usage page with remaining allowance for each provider](docs/screenshots/usage.png)
+- **Quick is the default.** More agents only when you ask for them.
+- **Checks cost nothing.** Your tests run on your computer.
+- **Shared text comes first** in every prompt, so tools can reuse it from their cache where they support that.
+- **You can see it.** Usage shows measured tokens, the share read from cache and, where a tool reports it, what is left of your allowance. Estimates are always marked.
 
-| Provider | Remaining allowance | Updated |
-| --- | --- | --- |
-| Antigravity | 5-hour and weekly limits for each model group | After each step, and every 5 minutes while the app is open |
-| Claude Code | No balance is available for an API key | |
-| Codex | No balance is available for an API key | |
-| OpenCode | No balance is available for an API key | |
-
-Centrale shows only what a tool officially reports. It never guesses a remaining balance.
+| Provider | Remaining allowance |
+| --- | --- |
+| Antigravity | 5-hour and weekly limits for each model group |
+| Claude Code, Codex and OpenCode with an API key | There is no allowance to show, only the tokens used |
 
 ## Install
 
 There is no published installer yet. Releases will include a Windows installer (`.exe`) and Linux packages (`.deb` and AppImage), all 64-bit.
 
 You need **Git** and **at least one provider** below. The app brings its own Python. Node.js is needed only if Centrale installs Codex, OpenCode or Deep Code for you. See [installation](docs/installation.md).
+
+## From a terminal
+
+```bash
+python -m app.cli run "Fix the login bug" --project my-app --allow-write --export centrale/login-fix
+```
+
+It uses the same engine, limits and database as the app. See [command line](docs/command-line.md).
 
 ## Providers
 
@@ -143,7 +156,7 @@ Released versions do not support Claude subscriptions or ChatGPT logins, because
 - **Path rules.** Limit a step to certain files. A change outside them fails the step.
 - **Your sign-ins stay with the tools.** Centrale does not read, store or forward their saved logins.
 - **Local only.** The app listens on your computer alone and has no Centrale account or server. Your prompts and code still go to the providers you choose.
-- **Nothing lands by itself.** Centrale never merges, pushes or edits your checked-out branch.
+- **Nothing lands by itself.** Centrale never merges or edits your checked-out branch. It pushes one new branch only when you confirm a draft pull request.
 
 **This is not a sandbox.** Agents and checks run as your user account. A check runs code that an agent may have just written, so use only repositories you trust. The [threat model](docs/security/threat-model.md) has the details, and [SECURITY.md](SECURITY.md) explains how to report a problem.
 
@@ -156,9 +169,9 @@ You need Python 3.12+, Node.js 22.14+ and Git, plus Rust for the desktop shell. 
 | `backend/` | The harness: planner, scheduler, workspaces, providers and API (Python, FastAPI, SQLite) |
 | `frontend/` | The interface (React, TypeScript) |
 | `desktop/` | The desktop shell and installers (Tauri, Rust) |
-| `docs/` | [Architecture](docs/architecture.md), [skills](docs/skills.md), [providers](docs/providers.md), [release plan](docs/release-plan.md) and [roadmap](docs/roadmap.md) |
+| `docs/` | [Concepts](docs/concepts.md), [command line](docs/command-line.md), [architecture](docs/architecture.md), [skills](docs/skills.md), [providers](docs/providers.md), [release plan](docs/release-plan.md) and [roadmap](docs/roadmap.md) |
 
-Work happens on `dev`. `main` holds stable releases. See the [contribution rules](AGENTS.md).
+Work happens on `dev`. `main` holds stable releases. Start with [contributing](CONTRIBUTING.md) and see what comes next in the [release plan](docs/release-plan.md).
 
 ## Disclaimer
 

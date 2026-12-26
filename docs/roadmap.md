@@ -6,9 +6,16 @@ Each item says what "done" means, so it can be built and checked on its own.
 
 ## The idea
 
-Many tools run coding agents in parallel. Centrale should be the one where **agents have to prove their work**.
+**Every model has a strength. Centrale puts each one to work where it is best.**
 
-Good engineering habits are usually given to agents as instructions, which an agent can skip. Centrale controls the steps, the files and the checks, so it can enforce them in code: the test has to fail before the fix, the writer cannot change the test, and a reviewer's finding counts only if it can be reproduced.
+One model may be better at research, another at code, another at review. Which one is best depends on your work and your opinion, and it changes every few months. So Centrale does four things:
+
+1. **You decide.** Put models in order for each kind of work, with your own reason.
+2. **Centrale sends each step to the right model**, and says why before the run starts.
+3. **Every model works from the same brief** and leaves notes for the next, so changing models does not lose knowledge.
+4. **Results are proven, not claimed.** Your own checks run in Centrale, and the outcomes show whether your order holds up on your code.
+
+Many tools run agents in parallel. Good habits are usually given to agents as instructions, which an agent can skip. Centrale controls the steps, the files and the checks, so it can enforce them in code.
 
 ## Before the beta: finish what exists
 
@@ -54,7 +61,7 @@ In this order:
 
 Why: [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT) sets out these habits as skills, and it inspired this section. [ImpossibleBench](https://arxiv.org/abs/2510.20270) shows that agents do exploit tests. Google found that extra agents [made strictly sequential tasks 39 to 70% worse](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/).
 
-## 1.2: Find the best agent for your code
+## 1.2: Learn which model is best for your code
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
@@ -77,6 +84,7 @@ Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude r
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
+| **Continue the same session** | A fix or follow-up picks up the same model's earlier session, so more of its input comes from cache | The same real task uses fewer tokens and the result is as good. It is a visible setting, because the tool then keeps the session on your computer |
 | **Allowance check before a run** | A warning in the plan when a tool is low | It never blocks without asking |
 | **Pause at a reserve** | Keep part of a limit for your own work | A run pauses before the next step once the reserve is reached |
 | **Continue after reset** | A paused run offers to resume when the limit resets | Only if you agreed beforehand |
@@ -104,8 +112,8 @@ Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude r
 
 ## Launch
 
-1. **A headline people remember.** For example: "Your coding agents have to prove it."
-2. **A 30-second demo.** A test fails, an agent fixes it, another agent tries to break the fix, and the proof report appears.
+1. **A headline people remember.** "Every model has a strength. Centrale puts each one to work where it is best."
+2. **A 30-second demo.** One goal goes in. One model researches, another writes, another reviews, your tests run, and the page shows who did what and why.
 3. **One-line install** through winget and a Linux script, once releases are signed.
 4. **Public proof.** Build Centrale with Centrale and publish the proof reports, including the failures.
 5. **A welcome for contributors.** Good first issues, the provider kit, a security contact and a code of conduct.
