@@ -78,6 +78,7 @@ class Antigravity(Adapter):
         deny = _DENY_READ_ONLY if mode == "read-only" else _DENY_WORKSPACE_WRITE
         argv = [*as_argv(binary)]
         if mode == "read-only":
+            # agy ignores this while slash commands are off. The deny rules do the work.
             argv.append("--mode=plan")
         argv.extend(
             [
@@ -123,12 +124,14 @@ class Antigravity(Adapter):
             answer, complete = result.get("response"), True
             usage = result.get("usage")
             if isinstance(usage, dict):
-                tokens = usage.get("total_tokens")
-                usage_split = usage_fields(
-                    usage.get("input_tokens"),
-                    usage.get("output_tokens"),
-                    usage.get("cached_tokens"),
-                )
+                tokens, sent = usage.get("total_tokens"), usage.get("input_tokens")
+                cached = usage.get("cache_read_tokens", usage.get("cached_tokens"))
+                # agy leaves cached tokens out of its input and total. Centrale
+                # counts them in both, as for every other provider.
+                if type(cached) is int and cached > 0:
+                    sent = sent + cached if type(sent) is int else sent
+                    tokens = tokens + cached if type(tokens) is int else tokens
+                usage_split = usage_fields(sent, usage.get("output_tokens"), cached)
         if code or not complete or not isinstance(answer, str) or not answer.strip():
             failed(self.name, stderr, code=code)
         return {

@@ -319,6 +319,7 @@ def test_mixed_run_claude_reviews_the_patch(tmp_path, monkeypatch):
             "total_tokens": 60,
             "entries": 2,
             "cached_tokens": 10,
+            "measured_cache_base_tokens": 40,
         }
         assert {r["provider"] for r in usage["by_provider"]} == {"codex", "claude"}
 

@@ -6,9 +6,12 @@ from pathlib import Path
 
 from sqlalchemy import create_engine
 
-from .registry import clean, schemas, seeds, upgrade_role
+from .engine import outcomes
+from .registry import clean, schemas, seeds, upgrade_role, upgrade_strengths
 
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
+_MAX_RESULT_RUNS = 1000
+_MAX_EXPORTS = 500
 
 
 def now():
@@ -27,7 +30,10 @@ _USAGE_COLS = (
     f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN COALESCE(output_tokens, 0) ELSE 0 END), 0), "
     f"COALESCE(SUM(CASE WHEN source = 'estimated' THEN {_TOTAL_COL_EXPR} ELSE 0 END), 0), "
     "COALESCE(SUM(CASE WHEN source = 'estimated' THEN 1 ELSE 0 END), 0), "
-    "COALESCE(SUM(CASE WHEN source = 'measured' THEN cached_tokens ELSE 0 END), 0)"
+    # Null when no entry reported a cache value, which is not the same as zero.
+    "SUM(CASE WHEN source = 'measured' THEN cached_tokens END), "
+    "COALESCE(SUM(CASE WHEN source = 'measured' AND cached_tokens IS NOT NULL "
+    "THEN input_tokens END), 0)"
 )
 
 
@@ -67,6 +73,7 @@ def _usage_row(row):
         et,
         ec,
         cached,
+        cache_base,
     ) = row
     return {
         "measured_input_tokens": mi,
@@ -74,6 +81,7 @@ def _usage_row(row):
         "measured_tokens": mt,
         "measured_entries": mc,
         "measured_cached_tokens": cached,
+        "measured_cache_base_tokens": cache_base,
         "estimated_input_tokens": ei,
         "estimated_output_tokens": eo,
         "estimated_tokens": et,
@@ -106,12 +114,7 @@ class Store:
                 sql("CREATE INDEX pending_runs ON summaries(status)")
                 for (body,) in sql("SELECT body FROM records WHERE kind='runs'"):
                     self.summarize(c, json.loads(body))
-                deleted = {
-                    (kind, key)
-                    for kind, key in sql(
-                        """SELECT json_extract(body,'$.data.kind'),json_extract(body,'$.task') FROM events WHERE run='' AND json_extract(body,'$.status')='deleted'"""
-                    )
-                }
+                deleted = self.deleted(c)
                 for kind, key, data in seeds():
                     raw = sql(
                         "SELECT body FROM records WHERE kind=? AND id=?", (kind, key)
@@ -174,6 +177,32 @@ class Store:
                 if "cached_tokens" not in columns:
                     sql("ALTER TABLE ledger ADD COLUMN cached_tokens INTEGER")
                 sql("PRAGMA user_version=4")
+            if sql("PRAGMA user_version").scalar() == 4:
+                for kind in ("roles", "agents"):
+                    for key, body in list(
+                        sql("SELECT id, body FROM records WHERE kind=?", (kind,))
+                    ):
+                        item = json.loads(body)
+                        if changed := upgrade_strengths(kind, key, item):
+                            changed["version"] = item["version"] + 1
+                            # An update keeps the order in which records are listed.
+                            sql(
+                                "UPDATE records SET body=? WHERE kind=? AND id=?",
+                                (json.dumps(changed), kind, key),
+                            )
+                deleted = self.deleted(c)
+                for kind, key, data in seeds():
+                    if kind != "strengths" and (kind, key) != ("models", "opencode"):
+                        continue
+                    exists = sql(
+                        "SELECT 1 FROM records WHERE kind=? AND id=?", (kind, key)
+                    ).scalar()
+                    if not exists and (kind, key) not in deleted:
+                        self.put(kind, clean(kind, key, data) | {"version": 1}, c)
+                sql(
+                    "CREATE INDEX IF NOT EXISTS trace_kind ON task_traces(kind, seq)"
+                )
+                sql("PRAGMA user_version=5")
             interrupted = list(
                 sql(
                     "SELECT id FROM summaries WHERE status IN ('running','queued')"
@@ -215,6 +244,15 @@ class Store:
                         task.update(status="cancelled")
                 self.save(run, "", "interrupted", {})
 
+    def deleted(self, c) -> set[tuple[str, str]]:
+        """Records the user removed at some point."""
+        return {
+            (kind, key)
+            for kind, key in c.exec_driver_sql(
+                """SELECT json_extract(body,'$.data.kind'),json_extract(body,'$.task') FROM events WHERE run='' AND json_extract(body,'$.status')='deleted'"""
+            )
+        }
+
     def put(self, kind, item, c):
         c.exec_driver_sql(
             "INSERT OR REPLACE INTO records VALUES(?,?,?)",
@@ -238,6 +276,8 @@ class Store:
             }
             for t in run["tasks"]
         ]
+        if run["status"] not in ("queued", "running"):
+            summary["outcomes"] = outcomes(run)
         c.exec_driver_sql(
             "INSERT OR REPLACE INTO summaries VALUES(?,?,?,?)",
             (run["id"], summary["created"], run["status"], json.dumps(summary)),
@@ -245,13 +285,70 @@ class Store:
 
     def recent(self, offset=0, limit=50):
         with self.engine.connect() as c:
-            return [
+            rows = [
                 json.loads(row)
                 for row in c.exec_driver_sql(
                     "SELECT body FROM summaries ORDER BY created DESC,id LIMIT ? OFFSET ?",
                     (limit, offset),
                 ).scalars()
             ]
+        for row in rows:
+            row.pop("outcomes", None)
+        return rows
+
+    def exports(self) -> list[dict]:
+        """The latest branches that runs created, newest first."""
+        with self.engine.connect() as c:
+            rows = c.exec_driver_sql(
+                "SELECT t.run_id, t.body, json_extract(r.body, '$.objective'), "
+                "json_extract(r.body, '$.workspace') FROM ("
+                "SELECT seq, run_id, body FROM task_traces WHERE kind='export' "
+                "ORDER BY seq DESC LIMIT ?) t "
+                "JOIN records r ON r.kind='runs' AND r.id=t.run_id ORDER BY t.seq DESC",
+                (_MAX_EXPORTS,),
+            ).fetchall()
+        return [
+            json.loads(body)
+            | dict(run_id=run_id, objective=objective or "", workspace=workspace or "")
+            for run_id, body, objective, workspace in rows
+        ]
+
+    def strength_results(self) -> dict[str, list[dict]]:
+        """How each model did per job, from the latest stored runs."""
+        found: dict[tuple, dict] = {}
+        with self.engine.connect() as c:
+            bodies = c.exec_driver_sql(
+                "SELECT body FROM summaries ORDER BY created DESC,id LIMIT ?",
+                (_MAX_RESULT_RUNS,),
+            ).scalars()
+            for step in (s for b in bodies for s in json.loads(b).get("outcomes", [])):
+                key = step["job"], step["provider"], step["model"]
+                row = found.setdefault(
+                    key,
+                    dict(
+                        provider=step["provider"],
+                        model=step["model"],
+                        steps=0,
+                        checks_passed=0,
+                        checks_failed=0,
+                        approved=0,
+                        changes_requested=0,
+                        tokens=[],
+                    ),
+                )
+                row["steps"] += 1
+                row["checks_passed"] += step["checks"] is True
+                row["checks_failed"] += step["checks"] is False
+                row["approved"] += step["verdict"] == "approve"
+                row["changes_requested"] += step["verdict"] == "changes"
+                if step["tokens"] is not None:
+                    row["tokens"].append(step["tokens"])
+        jobs: dict[str, list[dict]] = {}
+        for (job, _, _), row in sorted(found.items(), key=lambda x: (-x[1]["steps"], x[0])):
+            tokens = row.pop("tokens")
+            row["avg_tokens"] = round(sum(tokens) / len(tokens)) if tokens else None
+            jobs.setdefault(job, []).append(row)
+        return jobs
 
     def all(self, kind):
         with self.engine.connect() as c:
@@ -385,7 +482,7 @@ class Store:
                 f"WHERE {where} GROUP BY day ORDER BY day",
                 args,
             ).fetchall()
-        mi, mo, mt, mc, ei, eo, et, ec, cached = totals
+        mi, mo, mt, mc, ei, eo, et, ec, cached, cache_base = totals
         return {
             "days": days,
             "since": cutoff,
@@ -395,6 +492,7 @@ class Store:
                 "total_tokens": mt,
                 "entries": mc,
                 "cached_tokens": cached,
+                "measured_cache_base_tokens": cache_base,
             },
             "estimated": {
                 "input_tokens": ei,

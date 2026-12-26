@@ -450,3 +450,19 @@ def test_codex_login_is_offered_only_where_it_works(monkeypatch):
     monkeypatch.setattr("sys.frozen", True, raising=False)
     with pytest.raises(ValueError, match="own terminal"):
         asyncio.run(p.open_terminal("codex", "login"))
+
+
+def test_antigravity_reports_tokens_read_from_cache():
+    """The usage fields as agy sent them on 2026-12-26."""
+    usage = {
+        "input_tokens": 32507,
+        "output_tokens": 2220,
+        "thinking_tokens": 810,
+        "cache_read_tokens": 22680,
+        "total_tokens": 34727,
+    }
+    result = {"status": "SUCCESS", "response": "Done", "usage": usage}
+    line = json.dumps({"event": "result", "result": result})
+    answer = p.ADAPTERS["agy"].result(0, line, "")
+    assert answer["tokens"] == 57407 and answer["input_tokens"] == 55187
+    assert answer["cached_tokens"] == 22680

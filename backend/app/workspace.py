@@ -6,10 +6,12 @@ cannot detect arbitrary obfuscated secrets.
 """
 
 import asyncio
+import contextlib
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import time
@@ -18,6 +20,9 @@ from pathlib import Path
 
 _MAX_PATCH_BYTES = 2 * 1024 * 1024
 _MAX_VERIFIER_STREAM_BYTES = 4 * 1024 * 1024
+CHECK_TIMEOUT = 120
+_GUIDES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+SETUP_TIMEOUT = 600
 
 _SECRET_FILES = frozenset(
     {
@@ -134,8 +139,26 @@ _ALLOWED_VERIFIER_EXECUTABLES = frozenset(
         "rustc",
         "go",
         "git",
+        "uv",
     }
 )
+
+_PROGRAM_SOURCES = {
+    "python": "Python from https://www.python.org/downloads/",
+    "python3": "Python from https://www.python.org/downloads/",
+    "pytest": "it with: python -m pip install pytest",
+    "ruff": "it with: python -m pip install ruff",
+    "mypy": "it with: python -m pip install mypy",
+    "pyright": "it with: python -m pip install pyright",
+    "node": "Node.js from https://nodejs.org/",
+    "npm": "Node.js from https://nodejs.org/",
+    "npx": "Node.js from https://nodejs.org/",
+    "cargo": "Rust from https://rustup.rs/",
+    "rustc": "Rust from https://rustup.rs/",
+    "go": "Go from https://go.dev/dl/",
+    "git": "Git from https://git-scm.com/downloads",
+    "uv": "uv from https://docs.astral.sh/uv/",
+}
 
 _HOME_VARIABLES = {
     "HOME": "home",
@@ -172,6 +195,20 @@ _VERIFIER_ENV_KEYS = frozenset(
         "RUSTUP_HOME",
         "GOPATH",
         "GOCACHE",
+    }
+)
+
+# Setup downloads packages, so it needs the same network settings as a provider.
+_SETUP_ENV_KEYS = frozenset(
+    {
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "NODE_EXTRA_CA_CERTS",
+        "REQUESTS_CA_BUNDLE",
     }
 )
 
@@ -214,8 +251,49 @@ def _git_env() -> dict[str, str]:
     return env
 
 
+def _is_store_placeholder(path: str) -> bool:
+    """Windows ships empty python.exe links that only open the Microsoft Store."""
+    if not str(Path(path).parent).casefold().endswith("\\microsoft\\windowsapps"):
+        return False
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return info.st_size == 0 or bool(reparse)
+
+
+def _find_program(name: str, worktree: Path | None = None) -> str | None:
+    """Find a program on PATH, but never in the current or the step's folder.
+
+    shutil.which() searches the current folder first on Windows, so a file in a
+    repository could otherwise replace the real program.
+    """
+    if os.path.basename(name) != name:
+        return None
+    names = [name]
+    if os.name == "nt" and not name.casefold().endswith((".exe", ".cmd")):
+        names = [name + ".exe", name + ".cmd"]
+    blocked = Path(worktree).resolve() if worktree else None
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        folder = entry.strip().strip('"')
+        if not os.path.isabs(folder):
+            continue
+        real = Path(folder).resolve()
+        if real == Path.cwd() or (blocked and real.is_relative_to(blocked)):
+            continue
+        for candidate in names:
+            path = os.path.join(folder, candidate)
+            if (
+                os.path.isfile(path) or os.path.islink(path)
+            ) and os.access(path, os.X_OK):
+                if os.name != "nt" or not _is_store_placeholder(path):
+                    return path
+    return None
+
+
 def _git_cmd(*args: str) -> list[str]:
-    git = shutil.which("git")
+    git = _find_program("git")
     if not git:
         raise ValueError("Git is required for repository workspaces")
     return [
@@ -354,6 +432,35 @@ async def validate_workspace(workspace: str) -> str:
     return ""
 
 
+def _read_guide_sync(workspace: str, revision: str) -> tuple[str, str]:
+    listing = _git(workspace, "ls-tree", "-lz", revision, "--", *_GUIDES)
+    found = {}
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        meta, name = entry.split(b"\t", 1)
+        mode, kind, sha, size = meta.split()
+        # Only regular files: a link could point anywhere.
+        if kind == b"blob" and mode in (b"100644", b"100755"):
+            if int(size) <= _MAX_PATCH_BYTES:
+                found[name.decode()] = sha.decode()
+    for name in _GUIDES:
+        if name in found:
+            text = _git(workspace, "cat-file", "blob", found[name])
+            text = text.decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
+            text = "".join(c for c in text if c in "\n\t" or not _has_control_chars(c))
+            if text.strip():
+                return name, text.strip()
+    return "", ""
+
+
+async def read_guide(workspace: str, revision: str) -> tuple[str, str]:
+    """(file name, text) of the instructions a repository has for coding tools."""
+    if not workspace:
+        return "", ""
+    return await asyncio.to_thread(_read_guide_sync, workspace, revision)
+
+
 async def _finish(func, *args):
     """Do not race cancellation against Git registration or temporary cleanup."""
     worker = asyncio.create_task(asyncio.to_thread(func, *args))
@@ -369,12 +476,22 @@ async def _finish(func, *args):
     return result
 
 
+def _remove_worktree(root: Path, cwd: Path) -> None:
+    """Large package folders can be slow or locked. That must not fail the step."""
+    try:
+        _git(root, "worktree", "remove", "--force", str(cwd))
+    except ValueError:
+        shutil.rmtree(cwd, ignore_errors=True)
+        with contextlib.suppress(ValueError):
+            _git(root, "worktree", "remove", "--force", str(cwd))
+
+
 @asynccontextmanager
 async def isolated(workspace: str, revision: str = ""):
     snapshot = (
         await asyncio.to_thread(_snapshot, workspace, revision) if workspace else None
     )
-    temp = tempfile.TemporaryDirectory(prefix="centrale-")
+    temp = tempfile.TemporaryDirectory(prefix="centrale-", ignore_cleanup_errors=True)
     cwd = Path(temp.name) / "checkout"
     try:
         if snapshot:
@@ -386,9 +503,7 @@ async def isolated(workspace: str, revision: str = ""):
     finally:
         try:
             if snapshot and (cwd / ".git").is_file():
-                await _finish(
-                    _git, snapshot[0], "worktree", "remove", "--force", str(cwd)
-                )
+                await _finish(_remove_worktree, snapshot[0], cwd)
         finally:
             await _finish(temp.cleanup)
 
@@ -544,8 +659,51 @@ def _patch_text(cwd: Path, index: str, base: str, files: list[str]) -> str:
     return "".join(chunks)
 
 
+def _prepared_tree_sync(cwd: Path, baseline: str) -> str:
+    with tempfile.TemporaryDirectory(prefix="centrale-index-") as tmp:
+        index = str(Path(tmp) / "index")
+        _git(cwd, "read-tree", baseline or "HEAD", index=index)
+        _git(cwd, "add", "-A", index=index)
+        return _git(cwd, "write-tree", index=index).decode().strip()
+
+
+async def prepared_tree(cwd: Path, baseline: str = "") -> str:
+    """Record the files as setup left them, for capture_diff to compare with."""
+    return await _finish(_prepared_tree_sync, Path(cwd), baseline)
+
+
+def _drop_setup_changes(cwd: Path, index: str, base: str, prepared: str) -> None:
+    """Keep only what changed after setup, still expressed against the base.
+
+    A file that both setup and the agent changed keeps its whole change, because
+    the patch has to apply to a repository where setup never ran.
+    """
+    raw = _diff_index(cwd, index, prepared, "--raw", "-z", "--no-renames")
+    tokens = raw.split(b"\0")
+    entries = b""
+    for meta, name in zip(tokens[::2], tokens[1::2], strict=False):
+        fields = meta.split()
+        if len(fields) != 5:
+            raise ValueError("Unexpected git diff output")
+        entries += b"%s %s\t%s\0" % (fields[1], fields[3], name)
+    _git(cwd, "read-tree", base, index=index)
+    if entries:
+        _git_exec(
+            cwd,
+            "update-index",
+            "-z",
+            "--replace",
+            "--index-info",
+            input_data=entries,
+            index=index,
+        )
+
+
 def _capture_diff_sync(
-    cwd: Path, allowed_paths: list[str] | None, baseline: str = ""
+    cwd: Path,
+    allowed_paths: list[str] | None,
+    baseline: str = "",
+    prepared: str = "",
 ) -> dict:
     cwd_path = Path(cwd)
     try:
@@ -566,6 +724,8 @@ def _capture_diff_sync(
         index = str(Path(tmp) / "index")
         _git(cwd_resolved, "read-tree", base, index=index)
         _git(cwd_resolved, "add", "-A", index=index)
+        if prepared:
+            _drop_setup_changes(cwd_resolved, index, base, prepared)
 
         raw = _diff_index(cwd_resolved, index, base, "--raw", "-z", "--no-renames")
         tokens = raw.split(b"\0")
@@ -607,9 +767,14 @@ def _capture_diff_sync(
 
 
 async def capture_diff(
-    cwd: Path, allowed_paths: list[str] | None = None, baseline: str = ""
+    cwd: Path,
+    allowed_paths: list[str] | None = None,
+    baseline: str = "",
+    prepared: str = "",
 ) -> dict:
-    return await _finish(_capture_diff_sync, Path(cwd), allowed_paths, baseline)
+    return await _finish(
+        _capture_diff_sync, Path(cwd), allowed_paths, baseline, prepared
+    )
 
 
 class PatchConflict(ValueError):
@@ -776,9 +941,8 @@ def _normalize_exe_name(exe: str) -> str:
     return name
 
 
-def _validate_verifier_argv(argv: list[str], timeout: int) -> list[str]:
-    if isinstance(timeout, bool) or not isinstance(timeout, int) or not (1 <= timeout <= 600):
-        raise ValueError("Timeout must be an integer between 1 and 600 seconds")
+def check_command(argv: list[str]) -> list[str]:
+    """Refuse a command that Centrale may not run. Does not look for the program."""
     if not isinstance(argv, list) or not argv:
         raise ValueError("Verifier command must be a non-empty argument list")
     for item in argv:
@@ -793,15 +957,35 @@ def _validate_verifier_argv(argv: list[str], timeout: int) -> list[str]:
         raise ValueError(f"Shell executable is not allowed as verifier: {raw_exe}")
     if base not in _ALLOWED_VERIFIER_EXECUTABLES:
         raise ValueError(f"Verifier executable is not allowed: {raw_exe}")
-    resolved = raw_exe if Path(raw_exe).is_absolute() else shutil.which(raw_exe)
+    if not Path(raw_exe).is_absolute() and os.path.basename(raw_exe) != raw_exe:
+        raise ValueError(f"Use a program name or its full path, not {raw_exe}")
+    return argv
+
+
+def resolve_command(argv: list[str], cwd: Path | None = None) -> list[str]:
+    """Return the command with the real program, or say what has to be installed."""
+    raw_exe = check_command(argv)[0]
+    if Path(raw_exe).is_absolute():
+        inside = cwd is not None and Path(raw_exe).resolve().is_relative_to(
+            Path(cwd).resolve()
+        )
+        if inside:
+            raise ValueError(
+                f"Programs inside the repository are not allowed: {raw_exe}. "
+                "For Python packages, use uv run."
+            )
+        usable = Path(raw_exe).is_file() and not (
+            os.name == "nt" and _is_store_placeholder(raw_exe)
+        )
+        resolved = raw_exe if usable else None
+    else:
+        resolved = _find_program(raw_exe, cwd)
     if not resolved:
-        raise ValueError(f"Verifier executable not found: {raw_exe}")
-    resolved_base = _normalize_exe_name(resolved)
-    resolved_stem = Path(resolved).stem.casefold()
-    if resolved_base in _SHELL_EXECUTABLES or resolved_stem in _SHELL_EXECUTABLES:
-        raise ValueError(f"Resolved verifier is a disallowed shell: {resolved}")
-    if resolved_base not in _ALLOWED_VERIFIER_EXECUTABLES:
-        raise ValueError(f"Resolved verifier executable is not allowed: {resolved}")
+        source = _PROGRAM_SOURCES[_normalize_exe_name(raw_exe)]
+        raise ValueError(
+            f"{raw_exe} was not found on this computer. Install {source}, "
+            "then restart Centrale."
+        )
     return [resolved, *argv[1:]]
 
 
@@ -876,12 +1060,20 @@ def _disposable_home_env(home: Path) -> dict[str, str]:
         if os.name == "nt"
         else real / ".local"
     )
+    local = Path(os.environ.get("LOCALAPPDATA") or real / "AppData/Local")
+    uv_cache, uv_python = (
+        (local / "uv/cache", user_base.parent / "uv/python")
+        if os.name == "nt"
+        else (real / ".cache/uv", real / ".local/share/uv/python")
+    )
     present = {k.upper() for k in env}
     for name, folder in (
         ("RUSTUP_HOME", real / ".rustup"),
         ("CARGO_HOME", real / ".cargo"),
         ("GOPATH", real / "go"),
         ("PYTHONUSERBASE", user_base),
+        ("UV_CACHE_DIR", uv_cache),
+        ("UV_PYTHON_INSTALL_DIR", uv_python),
     ):
         if name not in present and folder.is_dir():
             env[name] = str(folder)
@@ -895,13 +1087,17 @@ def _decode_stream(data: bytes, truncated: bool) -> str:
     return text
 
 
-async def run_verifier(cwd: Path, argv: list[str], timeout: int = 120) -> dict:
+async def run_verifier(
+    cwd: Path, argv: list[str], timeout: int = CHECK_TIMEOUT, setup: bool = False
+) -> dict:
     """Run an allowlisted command with a disposable home directory.
 
     This is not a sandbox. The command runs as the current user, with network
     access, and can still read any file that user can read by its real path.
     """
-    resolved_argv = _validate_verifier_argv(argv, timeout)
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not (1 <= timeout <= 600):
+        raise ValueError("Timeout must be an integer between 1 and 600 seconds")
+    resolved_argv = resolve_command(argv, cwd)
     cwd_path = Path(cwd)
     if not cwd_path.is_dir():
         raise ValueError("Verifier working directory does not exist")
@@ -909,6 +1105,8 @@ async def run_verifier(cwd: Path, argv: list[str], timeout: int = 120) -> dict:
         prefix="centrale-home-", ignore_cleanup_errors=True
     ) as home:
         env = _disposable_home_env(Path(home))
+        if setup:
+            env |= {k: v for k, v in os.environ.items() if k.upper() in _SETUP_ENV_KEYS}
         return await _run_verifier_process(cwd_path, argv, resolved_argv, env, timeout)
 
 
@@ -928,15 +1126,21 @@ async def _run_verifier_process(
         options["start_new_session"] = True
 
     start = time.monotonic()
-    proc = await asyncio.create_subprocess_exec(
-        *resolved_argv,
-        cwd=str(cwd_path),
-        env=env,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        **options,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *resolved_argv,
+            cwd=str(cwd_path),
+            env=env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            **options,
+        )
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise ValueError(
+            f"{argv[0]} could not start: {reason}. Check that it is installed correctly."
+        ) from exc
     stdout_task = asyncio.create_task(
         _read_bounded(proc.stdout, _MAX_VERIFIER_STREAM_BYTES)
     )

@@ -128,7 +128,7 @@ def test_unsafe_or_invalid_import_rejected(header):
 def seed_db():
     db = {
         kind: {}
-        for kind in ("models", "roles", "agents", "teams", "skills", "knowledge")
+        for kind in ("models", "roles", "agents", "teams", "skills", "knowledge", "strengths")
     }
     for kind, key, data in seeds():
         db[kind][key] = clean(kind, key, data) | {"version": 1}
@@ -145,14 +145,14 @@ class Request:
 
 def test_team_plan_has_fan_in_and_frozen_skill_manifest():
     db = seed_db()
-    tasks, budget = plan(db, Request())
+    tasks, budget, brief = plan(db, Request())
     assert budget == db["teams"]["studio"]["budget"]
     assert [t["id"] for t in tasks] == ["work-1", "work-2", "review"]
     assert tasks[-1]["deps"] == ["work-1", "work-2"]
     assert tasks[0]["deps"] == []
     assert ids(tasks[-1]["manifest"]) == ["evidence", "review-checks"]
     assert tasks[-1]["versions"]["studio"] == 1
-    assert "Inspect repository" in tasks[-1]["prompt"]
+    assert "Inspect repository" in brief
     db["skills"]["evidence"]["version"] = 2
     assert tasks[-1]["manifest"][0]["version"] == 1
 
@@ -223,7 +223,7 @@ def test_path_normalization_for_skill_and_project(tmp_path):
     with pytest.raises(ValueError, match="saved project"):
         plan(db, req)
     req.project = "demo"
-    tasks, _ = plan(db, req)
+    tasks, _, _ = plan(db, req)
     assert tasks
 
     req_other = Request()
@@ -328,28 +328,28 @@ def test_policy_and_project_skills_respect_modes():
     req.target = "agent-developer"
     req.project = "p"
     req.objective = "Inspect layout"
-    tasks, _ = plan(db, req)
+    tasks, _, _ = plan(db, req)
     manifest_ids = ids(tasks[0]["manifest"])
     assert "req-skill" in manifest_ids
     assert "auto-skill" not in manifest_ids
     assert "demand-skill" not in manifest_ids
 
     req.objective = "Perform security audit"
-    tasks, _ = plan(db, req)
+    tasks, _, _ = plan(db, req)
     manifest_ids = ids(tasks[0]["manifest"])
     assert "req-skill" in manifest_ids
     assert "auto-skill" in manifest_ids
     assert "demand-skill" not in manifest_ids
 
     req.skills = ["demand-skill"]
-    tasks, _ = plan(db, req)
+    tasks, _, _ = plan(db, req)
     manifest_ids = ids(tasks[0]["manifest"])
     assert "demand-skill" in manifest_ids
 
 
 def test_standard_plan_attaches_default_dag_fields():
     db = seed_db()
-    tasks, _ = plan(db, Request())
+    tasks, _, _ = plan(db, Request())
     for task in tasks:
         assert task["mode"] == "read-only"
         assert task["allowed_paths"] == []
@@ -393,7 +393,7 @@ def test_diamond_dag_planning_and_team_dag(tmp_path):
         allow_write=True,
         dag=diamond,
     )
-    tasks, budget = plan(db, req)
+    tasks, budget, _ = plan(db, req)
     assert [t["id"] for t in tasks] == ["plan", "backend", "frontend", "verify"]
     assert tasks[3]["deps"] == ["backend", "frontend"]
     assert "Edit backend" in tasks[1]["prompt"]
@@ -430,7 +430,7 @@ def test_diamond_dag_planning_and_team_dag(tmp_path):
         | {"version": 1}
     )
     team_req = RunRequest(target="dagteam", objective="Audit")
-    team_tasks, team_budget = plan(db, team_req)
+    team_tasks, team_budget, _ = plan(db, team_req)
     assert [t["id"] for t in team_tasks] == ["step-1", "step-2"]
     assert team_budget == db["teams"]["dagteam"]["budget"]
 
@@ -534,14 +534,15 @@ def test_prompt_cap_reserves_dependency_context():
         clean("knowledge", "big", {"name": "Big", "instructions": "x" * 19500})
         | {"version": 1}
     )
+    db["knowledge"]["more"] = db["knowledge"]["big"] | {"id": "more"}
     req = Request()
     req.target = "agent-developer"
     req.knowledge = ("big",)
-    req.objective = "z" * 6000
-    # Without deps: ~26k <= 40k succeeds.
-    tasks, _ = plan(db, req)
-    assert len(tasks[0]["prompt"]) > 24000
-    # With deps: ~26k + 16k reserve > 40k fails.
+    req.objective = "z" * 20000
+    # Without deps: ~41k <= 56k succeeds.
+    _, _, brief = plan(db, req)
+    assert len(brief) > 39000
+    # With deps: ~41k + 16k reserve > 56k fails.
     dag = [
         DagNode(id="first", agent="agent-developer"),
         DagNode(id="second", agent="agent-developer", deps=["first"]),
@@ -551,8 +552,8 @@ def test_prompt_cap_reserves_dependency_context():
             db,
             RunRequest(
                 target="custom",
-                objective="z" * 6000,
-                knowledge=["big"],
+                objective="z" * 12000,
+                knowledge=["big", "more"],
                 dag=dag,
             ),
         )

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app import providers, runtimes
-from app.main import create_app
+from app.main import _VERSION, create_app
 
 
 def install_providers(monkeypatch, *, extra_execute=None):
@@ -108,7 +108,7 @@ def test_health_and_token_auth_http_and_ws(tmp_path, monkeypatch):
     with client_for(tmp_path / "auth.db") as client:
         health = client.get("/api/health")
         assert health.status_code == 200
-        assert health.json() == {"ok": True, "version": "1.0.0"}
+        assert health.json() == {"ok": True, "version": _VERSION}
         assert "Content-Security-Policy" in health.headers
         assert health.headers["Referrer-Policy"] == "no-referrer"
         assert health.headers["X-Frame-Options"] == "DENY"
@@ -304,7 +304,7 @@ def test_preview_becomes_stale_after_skill_edit(tmp_path, monkeypatch):
     with client_for(tmp_path / "preview.db") as client:
         payload = {"objective": "Check docs", "target": "studio", "approved": True}
         draft = client.post("/api/preview", json=payload).json()
-        assert draft["tasks"][0]["model"] == "gpt-6-luna"
+        assert draft["tasks"][0]["provider"] == "agy"
         client.put(
             "/api/skills/evidence",
             json={"name": "Evidence", "instructions": "New rule"},
@@ -356,7 +356,7 @@ def test_project_scope_and_global_rules(tmp_path, monkeypatch):
         ).raise_for_status()
         req = {"target": "atlas", "project": "atlas", "objective": "Check release"}
         tasks = client.post("/api/preview", json=req).json()["tasks"]
-        assert [t["provider"] for t in tasks] == ["agy", "codex"]
+        assert [t["provider"] for t in tasks] == ["agy", "claude"]
         for t in tasks:
             for text in (
                 "No external files.",
