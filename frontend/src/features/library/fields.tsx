@@ -1,4 +1,6 @@
-import type { Entry, Kind, Registry } from "../../api/types";
+import { useState } from "react";
+import { Check } from "lucide-react";
+import type { Entry, Kind, Provider, Registry } from "../../api/types";
 import { useRawText } from "../../ui/useRawText";
 import { defaults, departments, labels, relation } from "./defaults";
 
@@ -27,6 +29,65 @@ function KeywordsField({
       Keywords (comma separated)
       <input value={raw} onChange={(e) => edit(e.target.value)} />
     </label>
+  );
+}
+
+/** Pick any number of entries. Long lists get a search box and scroll. */
+function ChoiceList({
+  label,
+  options,
+  value,
+  empty,
+  onChange,
+}: {
+  label: string;
+  options: (Entry | Provider)[];
+  value: string[];
+  empty: string;
+  onChange: (value: string[]) => void;
+}) {
+  const [query, search] = useState("");
+  const nameOf = (x: Entry | Provider) => ("name" in x ? x.name : x.id);
+  const shown = options.filter((x) =>
+    `${nameOf(x)} ${x.id}`.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  return (
+    <fieldset className="choice-list">
+      <legend>
+        {label} <small>{value.length} selected</small>
+      </legend>
+      {options.length > 8 && (
+        <input
+          type="search"
+          aria-label={`Search ${label.toLowerCase()}`}
+          placeholder="Search…"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+        />
+      )}
+      <div className="choice-options">
+        {shown.map((x) => (
+          <button
+            type="button"
+            key={x.id}
+            aria-pressed={value.includes(x.id)}
+            className={value.includes(x.id) ? "selected" : ""}
+            onClick={() =>
+              onChange(
+                value.includes(x.id)
+                  ? value.filter((v) => v !== x.id)
+                  : [...value, x.id],
+              )
+            }
+          >
+            {value.includes(x.id) && <Check aria-hidden="true" />}
+            {nameOf(x)}
+          </button>
+        ))}
+        {!shown.length && <small>{options.length ? "No match." : empty}</small>}
+      </div>
+    </fieldset>
   );
 }
 
@@ -79,7 +140,7 @@ export function CatalogField({
   if (key === "mode")
     return (
       <label key={key}>
-        Activation
+        When to use it
         <select value={String(value)} onChange={(e) => change(e.target.value)}>
           {["required", "automatic", "on-demand", "disabled"].map((mode) => (
             <option key={mode}>{mode}</option>
@@ -91,38 +152,22 @@ export function CatalogField({
     return <KeywordsField key={key} value={value} onChange={change} />;
   if (Array.isArray(value))
     return (
-      <fieldset key={key}>
-        <legend>{label}</legend>
-        <div className="flex flex-wrap gap-2">
-          {options.map((x) => (
-            <button
-              type="button"
-              key={x.id}
-              aria-pressed={value.includes(x.id)}
-              className={value.includes(x.id) ? "selected" : ""}
-              onClick={() =>
-                change(
-                  value.includes(x.id)
-                    ? value.filter((v) => v !== x.id)
-                    : [...value, x.id],
-                )
-              }
-            >
-              {"name" in x ? x.name : x.id}
-            </button>
-          ))}
-          {!options.length && <small>No other {source} available</small>}
-        </div>
-      </fieldset>
+      <ChoiceList
+        label={label}
+        options={options}
+        value={value}
+        empty={`No other ${source} available`}
+        onChange={change}
+      />
     );
   if (typeof value === "boolean")
     return (
-      <label key={key}>
+      <label key={key} className="check-row">
         <input
           type="checkbox"
           checked={value}
           onChange={(e) => change(e.target.checked)}
-        />{" "}
+        />
         {label}
       </label>
     );

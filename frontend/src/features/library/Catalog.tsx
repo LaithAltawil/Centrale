@@ -118,17 +118,8 @@ export default function Catalog({
     <div className="catalog-library">
       {kind === "roles" && (
         <div className="library-intro">
-          <div className="library-intro-icon">
-            <Layers3 />
-          </div>
-          <div>
-            <div className="library-eyebrow">Role library</div>
-            <h2>Specialist roles</h2>
-            <p>
-              Browse responsibilities, boundaries and expected outputs for your
-              agents.
-            </p>
-          </div>
+          <h1>Roles</h1>
+          <p>What each specialist does, must not do, and should deliver.</p>
         </div>
       )}
       <div className="library-toolbar">
@@ -182,12 +173,16 @@ export default function Catalog({
         </button>
       </div>
       {!draft && <ErrorState message={error} />}
-      <div className="library-count">
-        {visible.length} {kind === "knowledge" ? "entries" : kind}{" "}
-        <span>·</span>{" "}
-        {query || department !== "All departments"
-          ? "Filtered results"
-          : "Library"}
+      <div className="library-count" role="status">
+        {visible.length}{" "}
+        {visible.length === 1
+          ? singular === "knowledge"
+            ? "entry"
+            : singular
+          : kind === "knowledge"
+            ? "entries"
+            : kind}
+        {query || department !== "All departments" ? " match" : ""}
       </div>
       <div className="library-grid">
         {visible.map((item) => {
@@ -204,7 +199,14 @@ export default function Catalog({
             <article className="library-card" key={item.id}>
               <div className="library-card-top">
                 <div className="library-icon">
-                  <Icon />
+                  <Icon aria-hidden="true" />
+                </div>
+                <div className="library-title">
+                  <h2>{item.name}</h2>
+                  <small className="library-id">
+                    {item.id} {kind === "skills" && String(item.mode || "")}{" "}
+                    {kind === "models" && String(item.model || "CLI default")}
+                  </small>
                 </div>
                 <div className="library-actions">
                   <button
@@ -226,11 +228,6 @@ export default function Catalog({
                 </div>
               </div>
               {kind === "roles" && <span className="library-dept">{dept}</span>}
-              <h2>{item.name}</h2>
-              <small className="library-id">
-                {item.id} {kind === "skills" && String(item.mode || "")}{" "}
-                {kind === "models" && String(item.model || "CLI default")}
-              </small>
               {kind === "agents" && (
                 <p className="library-meta">
                   Role ·{" "}

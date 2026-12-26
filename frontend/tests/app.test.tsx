@@ -31,6 +31,7 @@ describe("main flow", { timeout: 20000 }, () => {
     const previewButton = screen.getByTestId("preview-run-btn");
     expect(previewButton).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Objective"), { target: { value: " Ship it " } });
+    fireEvent.click(screen.getByTestId("size-full"));
     fireEvent.change(screen.getByLabelText("Target"), { target: { value: "coder" } });
     fireEvent.click(previewButton);
 
@@ -54,6 +55,7 @@ describe("main flow", { timeout: 20000 }, () => {
     backend.routes["POST preview"] = { preview_id: "p1", revision: "r", budget: 1, tasks: [] };
     await startApp();
     fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "One" } });
+    fireEvent.click(screen.getByTestId("size-full"));
     fireEvent.change(screen.getByLabelText("Target"), { target: { value: "coder" } });
     fireEvent.click(screen.getByTestId("preview-run-btn"));
     await screen.findByTestId("run-preview");
@@ -71,6 +73,7 @@ describe("main flow", { timeout: 20000 }, () => {
     backend.routes["POST suggest"] = { members: ["coder"], reviewer: "", reasons: { coder: "Writes code" } };
     await startApp();
     const objective = screen.getByLabelText("Objective");
+    fireEvent.click(screen.getByTestId("size-full"));
     fireEvent.change(objective, { target: { value: "Fix" } });
     fireEvent.change(await screen.findByLabelText("Team advisor"), { target: { value: "codex" } });
     fireEvent.change(objective, { target: { value: "Fix bug" } });

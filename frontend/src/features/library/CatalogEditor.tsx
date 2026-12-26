@@ -35,7 +35,7 @@ export default function CatalogEditor({
   return (
     <Dialog
       label={`${editing ? "Edit" : "New"} ${singular}`}
-      className="drawer"
+      className="drawer catalog-drawer"
       busy={busy}
       dirty={JSON.stringify(draft) !== JSON.stringify(initial)}
       onClose={onClose}
@@ -51,7 +51,7 @@ export default function CatalogEditor({
     >
       {(close) => (
         <>
-          <div className="flex items-center justify-between">
+          <div className="drawer-head">
             <h2>
               {editing ? "Edit" : "New"} {singular}
             </h2>
@@ -95,7 +95,7 @@ export default function CatalogEditor({
                 >;
                 const profile = state.agents.find((a) => a.id === id);
                 return (
-                  <fieldset className="stack" key={id}>
+                  <fieldset className="team-member" key={id}>
                     <legend>
                       {profile?.name || id}
                       {id === draft.reviewer ? " (reviewer)" : ""}
@@ -141,11 +141,12 @@ export default function CatalogEditor({
                 );
               })}
           <ErrorState message={error} />
-          <div className="toolbar">
+          <div className="drawer-foot">
             {editing && (
               <button
                 disabled={busy}
                 type="button"
+                className="delete"
                 data-testid="catalog-delete-btn"
                 onClick={() => {
                   void (async () => {

@@ -1,14 +1,16 @@
 import { lazy, Suspense, useState } from "react";
 import { api } from "../api/client";
 import { confirmDialog } from "../api/desktop";
-import type { AppState, Kind, Preview } from "../api/types";
+import type { AppState, Issue, Kind, Preview } from "../api/types";
 // Stylesheet order matters: library.css, then style.css, then component CSS.
 import Catalog from "../features/library/Catalog";
 import "../styles/style.css";
 import { ErrorState } from "../ui/States";
 import Home from "../features/composer/Home";
 import { useComposer } from "../features/composer/useComposer";
+import { issueObjective, rememberIssue } from "../features/composer/issue";
 import { defaults } from "../features/library/defaults";
+import type { StrengthDrafts } from "../features/strengths/Strengths";
 import ProviderPanel from "../features/providers/ProviderPanel";
 import SessionList from "../features/sessions/SessionList";
 import ErrorBoundary from "./ErrorBoundary";
@@ -20,12 +22,16 @@ import { useTheme } from "./useTheme";
 const Inspector = lazy(() => import("../features/inspector/Inspector"));
 const Projects = lazy(() => import("../features/projects/Projects"));
 const Usage = lazy(() => import("../features/usage/Usage"));
+const Repository = lazy(() => import("../features/repository/Repository"));
+const Strengths = lazy(() => import("../features/strengths/Strengths"));
 
 export default function App() {
   const { theme, toggle } = useTheme();
   const backend = useBackend();
   const { state, offline, reload, id, offset, setOffset, liveTraces } = backend;
   const draft = useComposer(state);
+  // Unsaved strength edits survive moving between pages.
+  const [strengthDrafts, setStrengthDrafts] = useState<StrengthDrafts>({});
   const [page, go] = useState<Page>("command");
   const [error, fail] = useState("");
   const [busy, pending] = useState(false);
@@ -45,14 +51,30 @@ export default function App() {
       const selected = data.projects.find((p) => p.id === key);
       if (key && !selected) {
         fail("Project no longer exists");
-        return;
+        return false;
       }
       backend.setState(data);
       draft.openProject(key, selected);
       navigate("command");
+      return true;
     } catch (e) {
       fail(String(e));
+      return false;
     }
+  }
+
+  async function startFromIssue(issue: Issue, projectId: string) {
+    if (
+      draft.objective.trim() &&
+      !(await confirmDialog(
+        "Replace your objective with this issue?",
+        "Use issue",
+      ))
+    )
+      return;
+    if (!(await loadProject(projectId))) return;
+    draft.write(issueObjective(issue));
+    draft.setIssue({ number: issue.number, url: issue.url });
   }
 
   async function post(url: string, body?: unknown) {
@@ -61,6 +83,7 @@ export default function App() {
     try {
       const result = await api<{ id?: string } | null>(url, "POST", body);
       if (url === "runs" && result && typeof result.id === "string") {
+        rememberIssue(result.id, draft.issue, draft.objective);
         draft.reset();
         navigate("sessions", result.id);
       }
@@ -117,8 +140,18 @@ export default function App() {
   }
 
   const run = id && state?.selected?.id === id ? state.selected : undefined;
+  /** The saved name of the agent or team behind a run. */
+  const targetName = (id: string) =>
+    id === "custom-dag"
+      ? "Workflow"
+      : String(
+          [...(state?.teams ?? []), ...(state?.agents ?? [])].find(
+            (x) => x.id === id,
+          )?.name ?? id,
+        );
   const sessions = (limit?: number) => (
     <SessionList
+      targetName={targetName}
       runs={state?.runs ?? []}
       limit={limit}
       busy={busy}
@@ -156,12 +189,33 @@ export default function App() {
                   page !== "projects" &&
                   page !== "roles" &&
                   !run && <h1>{labels[page]}</h1>}
+                {page === "strengths" && (
+                  <Suspense fallback="Loading…">
+                    <Strengths
+                      state={state}
+                      drafts={strengthDrafts}
+                      setDrafts={setStrengthDrafts}
+                      reload={reload}
+                    />
+                  </Suspense>
+                )}
                 {page === "projects" && (
                   <Suspense fallback="Loading projects…">
                     <Projects
                       state={state}
                       reload={reload}
                       start={(key) => void loadProject(key)}
+                    />
+                  </Suspense>
+                )}
+                {page === "repository" && (
+                  <Suspense fallback="Loading…">
+                    <Repository
+                      projects={state.projects}
+                      onStartFromIssue={(issue, projectId) =>
+                        void startFromIssue(issue, projectId)
+                      }
+                      onOpenRun={(runId) => navigate("sessions", runId)}
                     />
                   </Suspense>
                 )}
@@ -193,6 +247,10 @@ export default function App() {
                         }
                         onDelete={deleteRun}
                         onRefresh={reload}
+                        targetName={targetName}
+                        project={state.projects.find(
+                          (p) => p.id === run.project,
+                        )}
                       />
                     </Suspense>
                   ) : (

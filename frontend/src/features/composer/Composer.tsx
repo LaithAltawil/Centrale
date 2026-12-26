@@ -1,9 +1,13 @@
 import { lazy, Suspense } from "react";
-import { ArrowUpRight, Folder, FolderOpen, GitFork } from "lucide-react";
+import { ArrowUpRight, Folder, FolderOpen } from "lucide-react";
 import { isTauri, pickFolder } from "../../api/desktop";
 import type { AppState } from "../../api/types";
 import DagEditor from "../dag/DagEditor";
 import RunPreview from "./RunPreview";
+import { Consent, SizePicker, SmallRun } from "./SizePicker";
+import BestOfEach from "./BestOfEach";
+import "./composer.css";
+import type { Page } from "../../app/pages";
 import type { Composer as Draft } from "./useComposer";
 
 const TeamAdvisor = lazy(() => import("../advisor/TeamAdvisor"));
@@ -15,6 +19,7 @@ export default function Composer({
   reload,
   onPreview,
   onLaunch,
+  navigate,
 }: {
   state: AppState;
   draft: Draft;
@@ -22,6 +27,7 @@ export default function Composer({
   reload: () => void;
   onPreview: () => void;
   onLaunch: () => void;
+  navigate: (page: Page) => void;
 }) {
   const {
     preview,
@@ -36,7 +42,7 @@ export default function Composer({
     assign,
     project,
     mode,
-    setMode,
+    size,
     dagNodes,
     setDagNodes,
     allowWrite,
@@ -75,33 +81,13 @@ export default function Composer({
         }}
       />
 
-      <div className="mode-toggle" role="group" aria-label="Execution mode">
-        <button
-          type="button"
-          className={mode === "simple" ? "selected" : ""}
-          aria-pressed={mode === "simple"}
-          onClick={() => {
-            invalidatePreview();
-            setMode("simple");
-          }}
-        >
-          Use a team
-        </button>
-        <button
-          type="button"
-          className={mode === "dag" ? "selected" : ""}
-          aria-pressed={mode === "dag"}
-          data-testid="mode-dag-btn"
-          onClick={() => {
-            invalidatePreview();
-            setMode("dag");
-          }}
-        >
-          <GitFork /> Build a workflow
-        </button>
-      </div>
+      <SizePicker draft={draft} />
 
-      {mode === "simple" && (
+      {mode === "simple" && size !== "full" && (
+        <SmallRun state={state} draft={draft} navigate={navigate} />
+      )}
+
+      {mode === "simple" && size === "full" && (
         <Suspense fallback={null}>
           <TeamAdvisor
             state={state}
@@ -115,6 +101,13 @@ export default function Composer({
             }}
           />
         </Suspense>
+      )}
+
+      {mode === "simple" && size === "full" && !target && draft.lineup && (
+        <div className="small-run">
+          <BestOfEach state={state} draft={draft} />
+          <Consent draft={draft} navigate={navigate} />
+        </div>
       )}
 
       {mode === "dag" && (
@@ -192,17 +185,19 @@ export default function Composer({
         )}
       </div>
       <div className="toolbar">
-        {mode === "simple" && (
+        {mode === "simple" && size === "full" && (
           <select
             aria-label="Target"
-            required
+            required={!draft.lineup}
             value={target}
             onChange={(e) => {
               invalidatePreview();
               assign(e.target.value);
             }}
           >
-            <option value="">Choose a team or agent</option>
+            <option value="">
+              {draft.lineup ? "Best of each" : "Choose a team or agent"}
+            </option>
             {(["teams", "agents"] as const).map((k) => (
               <optgroup key={k} label={k === "teams" ? "Teams" : "Agents"}>
                 {state[k].filter(allowed).map((x) => (
@@ -232,6 +227,15 @@ export default function Composer({
       {preview && (
         <RunPreview
           preview={preview}
+          state={state}
+          size={
+            mode === "dag"
+              ? "workflow"
+              : size === "full" && !target
+                ? "best"
+                : size
+          }
+          fixRounds={Number(draft.buildRunPayload().fix_rounds ?? 0)}
           busy={busy}
           onDismiss={invalidatePreview}
           onLaunch={onLaunch}

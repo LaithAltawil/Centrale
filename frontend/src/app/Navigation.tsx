@@ -4,6 +4,7 @@ import { QuotaSummary } from "../features/quota/QuotaPanel";
 import Logo from "../ui/Logo";
 import { labels, sectionOf, sections, type Page } from "./pages";
 import type { Theme } from "./useTheme";
+import "./nav.css";
 
 export default function Navigation({
   page,
@@ -40,7 +41,7 @@ export default function Navigation({
             onClick={() => navigate(section.pages[0])}
           >
             <section.icon />
-            {section.label}
+            <span>{section.label}</span>
           </button>
         ))}
       </nav>

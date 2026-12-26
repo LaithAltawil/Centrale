@@ -109,14 +109,14 @@ export default function ProviderPanel({
                 <summary>How to set up OpenCode</summary>
                 <ol className="setup-steps">
                   <li>
-                    Create an API key with Anthropic, OpenAI, Google, DeepSeek or
-                    OpenRouter.
+                    Create an API key with Anthropic, OpenAI, Google, DeepSeek
+                    or OpenRouter.
                   </li>
                   <li>
                     Save it as an environment variable:{" "}
                     <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>,{" "}
-                    <code>GEMINI_API_KEY</code>, <code>DEEPSEEK_API_KEY</code> or{" "}
-                    <code>OPENROUTER_API_KEY</code>. Then restart Centrale.
+                    <code>GEMINI_API_KEY</code>, <code>DEEPSEEK_API_KEY</code>{" "}
+                    or <code>OPENROUTER_API_KEY</code>. Then restart Centrale.
                   </li>
                 </ol>
                 <p>
@@ -146,7 +146,9 @@ export default function ProviderPanel({
             )}
             {p.models.length > 0 && (
               <details>
-                <summary>{p.models.length} models</summary>
+                <summary>
+                  {p.models.length} {p.models.length === 1 ? "model" : "models"}
+                </summary>
                 <div className="flex gap-2 flex-wrap mt-3">
                   {p.models.map((m) => (
                     <span key={m} className="pill">
@@ -195,11 +197,11 @@ export default function ProviderPanel({
         ))}
       </div>
       <small>
-        Local setup supports Windows and Linux x64. Codex, Deep Code
-        and OpenCode use Node.js and npm. Deep Code runs interactively in its own terminal. No
-        credentials are entered in Centrale. Centrale is not affiliated with these
-        providers. You are responsible for your accounts and for following each
-        provider’s terms.
+        Local setup supports Windows and Linux x64. Codex, Deep Code and
+        OpenCode use Node.js and npm. Deep Code runs interactively in its own
+        terminal. No credentials are entered in Centrale. Centrale is not
+        affiliated with these providers. You are responsible for your accounts
+        and for following each provider’s terms.
       </small>
     </>
   );

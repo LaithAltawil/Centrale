@@ -2,7 +2,8 @@ import { useState } from "react";
 import { UsersRound, ArrowRight } from "lucide-react";
 import { api } from "../../api/client";
 import { confirmDialog } from "../../api/desktop";
-import type { Registry, TeamPick } from "../../api/types";
+import type { AppState, TeamPick } from "../../api/types";
+import { jobOf, modelName, resolveAuto } from "../strengths/resolve";
 import { ErrorState } from "../../ui/States";
 import { providerName } from "../providers/names";
 
@@ -12,7 +13,7 @@ export default function TeamAdvisor({
   objective,
   accept,
 }: {
-  state: Registry;
+  state: AppState;
   project: string;
   objective: string;
   accept: (id: string) => void;
@@ -30,6 +31,12 @@ export default function TeamAdvisor({
     .filter((m) => m.enabled && providers.some((p) => p.id === m.provider))
     .sort((a, b) => a.name.localeCompare(b.name));
   const member = (id: string) => state.agents.find((a) => a.id === id);
+  const auto = (id: string) => member(id)?.model === "auto";
+  /** What an "auto" agent would use now, according to Strengths. */
+  const autoLabel = (id: string) => {
+    const { model } = resolveAuto(state, jobOf(state, member(id)), false);
+    return model ? modelName(state, model.id) : "no connected model";
+  };
   const stale = !!pick && pick.objective !== objective;
   async function suggest() {
     if (
@@ -59,7 +66,8 @@ export default function TeamAdvisor({
         )
         .filter((x) => !!x);
       [...result.members, result.reviewer]
-        .filter(Boolean)
+        // Strengths decide for "auto" agents unless the user pins a model.
+        .filter((id) => id && !auto(id))
         .forEach((id, index) => {
           const own = models.find((m) => m.id === member(id)?.model);
           const rotation = pool[index % pool.length];
@@ -88,8 +96,10 @@ export default function TeamAdvisor({
         members: pick.members,
         reviewer: pick.reviewer,
         duties: pick.reasons,
-        assignments,
-        budget: (pick.members.length + Number(!!pick.reviewer)) * 10000,
+        assignments: Object.fromEntries(
+          Object.entries(assignments).filter(([, model]) => model),
+        ),
+        budget: (pick.members.length + Number(!!pick.reviewer)) * 60000,
       });
       accept(id);
       setPick(undefined);
@@ -164,8 +174,8 @@ export default function TeamAdvisor({
               </p>
             )}
             <p>
-              Model assignments rotate through available providers. Review each
-              assignment before saving.
+              Agents set to Auto follow Strengths. Other assignments rotate
+              through available providers. Review each one before saving.
             </p>
             {[...pick.members, pick.reviewer].filter(Boolean).map((id) => (
               <div className="recommendation" key={id}>
@@ -175,16 +185,22 @@ export default function TeamAdvisor({
                     <span className="pill">Reviewer</span>
                   )}
                   <p>{pick.reasons[id]}</p>
+                  {auto(id) && assignments[id] && (
+                    <small>This fixed model overrides Strengths.</small>
+                  )}
                 </div>
                 <select
                   aria-label={"Model for " + id}
-                  value={assignments[id]}
+                  value={assignments[id] ?? ""}
                   onChange={(e) =>
                     setAssignments({ ...assignments, [id]: e.target.value })
                   }
                 >
+                  {auto(id) && (
+                    <option value="">Auto · now {autoLabel(id)}</option>
+                  )}
                   {state.models
-                    .filter((m) => m.enabled)
+                    .filter((m) => m.enabled && m.id !== "auto")
                     .map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.id === "agy" ? "Antigravity default" : m.name}

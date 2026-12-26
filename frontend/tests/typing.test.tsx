@@ -7,13 +7,6 @@ import Catalog from "../src/features/library/Catalog";
 import type { DagNode } from "../src/api/types";
 import { installFakeBackend } from "./fakeBackend";
 
-vi.mock("@xyflow/react", () => ({
-  ReactFlow: () => null,
-  Background: () => null,
-  Controls: () => null,
-  Position: { Right: "right", Left: "left" },
-}));
-
 afterEach(() => vi.unstubAllGlobals());
 
 const node: DagNode = {
@@ -59,7 +52,7 @@ function type(field: HTMLElement, text: string) {
 describe("free-text fields keep what you type", () => {
   it("DagEditor allowed paths keeps spaces, newlines and commas", () => {
     render(<Harness />);
-    const field = screen.getByLabelText("Allowed paths (comma or newline separated)");
+    const field = screen.getByLabelText("Only edit these folders or files (optional)");
     type(field, "src/, my docs/\ntests/\n");
     expect(field).toHaveValue("src/, my docs/\ntests/\n");
     expect(latest[0].allowed_paths).toEqual(["src/", "my docs/", "tests/"]);
@@ -67,7 +60,7 @@ describe("free-text fields keep what you type", () => {
 
   it("DagEditor verify commands keeps spaces, newlines and open quotes", () => {
     render(<Harness />);
-    const field = screen.getByLabelText("Verify commands (one per line)");
+    const field = screen.getByLabelText("Checks to run after (one command per line)");
     type(field, 'pytest -q\nnpm run "type check" ');
     expect(field).toHaveValue('pytest -q\nnpm run "type check" ');
     expect(latest[0].verify_commands).toEqual([
@@ -78,13 +71,13 @@ describe("free-text fields keep what you type", () => {
 
   it("DagEditor textareas reflect outside changes", () => {
     render(<Harness />);
-    const field = screen.getByLabelText("Allowed paths (comma or newline separated)");
+    const field = screen.getByLabelText("Only edit these folders or files (optional)");
     type(field, "src/, ");
     act(() =>
       replace([{ ...node, allowed_paths: ["docs/"], verify_commands: [["make"]] }]),
     );
     expect(field).toHaveValue("docs/");
-    expect(screen.getByLabelText("Verify commands (one per line)")).toHaveValue("make");
+    expect(screen.getByLabelText("Checks to run after (one command per line)")).toHaveValue("make");
   });
 
   it("Catalog keywords keeps commas and spaces, and saves parsed values", async () => {

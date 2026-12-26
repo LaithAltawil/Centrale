@@ -1,0 +1,16 @@
+/* Narrow windows show icons, and the name of the current section only.
+   The other names stay available to screen readers. */
+@media (max-width: 760px) {
+  aside nav button {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  aside nav button:not(.active) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

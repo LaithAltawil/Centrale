@@ -319,11 +319,6 @@ i {
   padding: 12px;
   border-radius: 8px;
 }
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
-  gap: 15px;
-}
 .shade {
   position: fixed;
   inset: 0;
@@ -367,10 +362,6 @@ summary {
   cursor: pointer;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
-}
-.react-flow__node-default {
-  border-radius: 10px;
-  border-color: var(--line);
 }
 .starters {
   display: flex;
@@ -658,18 +649,6 @@ summary {
   border-radius: 13px;
   background: var(--surface-alt);
 }
-.dag-canvas {
-  height: 240px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  overflow: hidden;
-}
-.dag-node-label {
-  font-size: 12px;
-  text-align: left;
-  color: var(--ink);
-}
 .dag-warnings {
   display: flex;
   flex-direction: column;
@@ -686,20 +665,6 @@ summary {
   border: 1px solid var(--warn-line);
   background: var(--warn-bg);
   color: var(--warn);
-}
-.dag-stage-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.dag-stage-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
 }
 .dag-grid {
   display: grid;
@@ -861,13 +826,6 @@ aside .sidebar-foot button {
 .composer .toolbar select {
   max-width: 260px;
 }
-.composer-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-}
 .first-run ol {
   counter-reset: step;
   display: grid;
@@ -903,6 +861,150 @@ aside .sidebar-foot button {
   background: none;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Line map: the workflow builder and the Run screen. */
+.dag-map {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.dag-map-scroll {
+  overflow-x: auto;
+  padding: 16px 12px 8px;
+}
+.dag-map-canvas {
+  position: relative;
+  margin-inline: auto;
+}
+.dag-map-canvas > svg {
+  position: absolute;
+  inset: 0;
+}
+.dag-map-canvas > svg path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.dag-map ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dag-map ol li {
+  position: absolute;
+}
+.dag-map .dag-station {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 2px 2px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: center;
+  line-height: 1.25;
+}
+.dag-map .dag-station.live {
+  padding-top: 1px;
+}
+.dag-dot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-bottom: 7px;
+  border-radius: 50%;
+  border: 4px solid var(--ink);
+  background: var(--surface);
+}
+.dag-station:hover .dag-dot {
+  background: var(--signal);
+}
+.dag-station.problem .dag-dot {
+  border-color: var(--bad);
+  border-radius: 3px;
+}
+.dag-state {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+.dag-state svg {
+  width: 14px;
+  height: 14px;
+}
+.dag-map .dag-station b,
+.dag-map .dag-station small {
+  max-width: 100%;
+  overflow: hidden;
+  padding-inline: 4px;
+  border-radius: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dag-station b {
+  font-weight: 640;
+  font-size: 13px;
+}
+.dag-station small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.dag-map .dag-station[aria-current] b {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.dag-marks {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+}
+.dag-marks svg,
+.dag-legend svg {
+  width: 13px;
+  height: 13px;
+}
+.dag-marks .problem,
+.dag-legend .problem {
+  color: var(--bad);
+}
+.dag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.dag-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.run-map > summary {
+  padding: 0;
+  border: 0;
+  font-weight: 640;
+  font-size: 15px;
+}
+.run-map[open] > summary {
+  margin-bottom: 12px;
+}
+.run-map .dag-map {
+  border: 0;
 }
 
 /* Run view */
@@ -994,10 +1096,6 @@ li:not(:last-child) > .stage::after {
 .stage small {
   display: block;
   font-weight: 400;
-}
-.stages details {
-  margin: 8px 10px 0;
-  font-size: 14px;
 }
 @media (max-width: 1000px) {
   .run-grid {
@@ -1170,4 +1268,201 @@ aside .quota-summary svg {
   aside .quota-summary {
     display: none;
   }
+}
+
+/* Run sizes, issues, plan steps, follow-up */
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.size {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.size.selected {
+  border-color: var(--accent);
+}
+.size small {
+  font-weight: 400;
+}
+.mode-toggle > small {
+  align-self: center;
+}
+.small-run {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  margin: 10px 0;
+}
+.agent-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.agent-picks label {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.small-run small:empty {
+  display: none;
+}
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.consent input {
+  margin-top: 4px;
+}
+.no-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.starters {
+  flex-wrap: wrap;
+}
+.issue-row {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-shrink: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.plan-step {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.plan-step summary {
+  border: 0;
+}
+.plan-step > small {
+  display: block;
+}
+.plan-step dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 14px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.plan-step dt {
+  color: var(--muted);
+}
+.plan-step dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.diff-line[role="button"] {
+  cursor: pointer;
+}
+.diff-line[role="button"]:hover,
+.diff-line[role="button"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.diff-comment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: "Figtree Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+}
+.diff-comment textarea,
+.diff-comment > span {
+  flex: 1 1 100%;
+}
+.follow-up,
+.pr-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.follow-up {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.follow-up > button {
+  align-self: flex-start;
+}
+.follow-up > .consent {
+  flex-direction: row;
+}
+@media (max-width: 700px) {
+  .sizes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Shared context */
+.handover ul,
+.notes {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.handover li,
+.notes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  font-size: 14px;
+}
+.handover li > span:nth-child(2),
+.notes li > span {
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.handover li > button {
+  font-size: 12px;
+  padding: 4px 9px;
+}
+.handover > small {
+  display: block;
+}
+.remember {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+.remember textarea,
+.remember small,
+.remember [role="alert"],
+.notes textarea {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.received pre {
+  margin-top: 4px;
+}
+.cut {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.plan-brief {
+  margin-bottom: 12px;
 }

@@ -17,6 +17,7 @@ vi.mock("recharts", () => ({
   YAxis: () => null,
   Tooltip: () => null,
   Legend: () => null,
+  CartesianGrid: () => null,
 }));
 
 function makeSummary(days: number): UsageSummary {

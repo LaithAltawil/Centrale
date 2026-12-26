@@ -1,7 +1,7 @@
 {
   "name": "centrale-ui",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.9.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,7 +15,6 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-notification": "^2.8.1",
-    "@xyflow/react": "^12.12.1",
     "lucide-react": "^0.545.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

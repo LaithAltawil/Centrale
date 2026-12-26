@@ -21,6 +21,15 @@ import type { Entry, Registry } from "../../api/types";
 import Dialog from "../../ui/Dialog";
 import { EmptyState, ErrorState } from "../../ui/States";
 import "./projects.css";
+import "./projects-files.css";
+import {
+  formatCommands,
+  hasOpenQuote,
+  parseCommands,
+  splitCommandLine,
+} from "../dag/DagEditor";
+import WorkflowFiles from "./WorkflowFiles";
+import Notes from "./Notes";
 
 type ProjectState = Registry & { projects: Entry[]; policies: Entry[] };
 type Project = {
@@ -32,6 +41,9 @@ type Project = {
   roles: string[];
   workspace: string;
   objective: string;
+  setup: string;
+  checks: string;
+  use_guide: boolean;
 };
 const list = (value: unknown): string[] =>
   Array.isArray(value)
@@ -47,6 +59,9 @@ const blank = (): Project => ({
   roles: [],
   workspace: "",
   objective: "",
+  setup: "",
+  checks: "",
+  use_guide: true,
 });
 function fromEntry(item: Entry): Project {
   return {
@@ -58,7 +73,40 @@ function fromEntry(item: Entry): Project {
     roles: list(item.roles),
     workspace: text(item.workspace),
     objective: text(item.objective),
+    setup: formatCommands(
+      list(item.setup_command).length ? [list(item.setup_command)] : [],
+    ),
+    checks: formatCommands(commandsOf(item)),
+    use_guide: item.use_guide !== false,
   };
+}
+/** Saved checks are argument lists, one per command. */
+const commandsOf = (item: Entry) =>
+  (Array.isArray(item.checks) ? (item.checks as unknown[]) : [])
+    .map(list)
+    .filter((argv) => argv.length);
+
+/** Shows how each typed command is split before it is saved. */
+function Split({ raw, label }: { raw: string; label: string }) {
+  const lines = raw.split(/\r?\n/).filter((line) => line.trim());
+  if (!lines.length) return null;
+  return (
+    <ul className="split-preview" aria-label={label} aria-live="polite">
+      {lines.map((line, i) =>
+        hasOpenQuote(line) ? (
+          <li key={i} className="split-bad">
+            A quote is not closed: {line}
+          </li>
+        ) : (
+          <li key={i}>
+            {splitCommandLine(line.trim()).map((arg, j) => (
+              <code key={j}>{arg}</code>
+            ))}
+          </li>
+        ),
+      )}
+    </ul>
+  );
 }
 function makeId(name: string, existing: Entry[]) {
   const base =
@@ -219,14 +267,21 @@ export default function Projects({
   }
   async function saveProject(startAfter: boolean) {
     if (!draft || !draft.name.trim()) return;
+    const { setup, checks, ...fields } = draft;
+    if ([...setup.split("\n"), ...checks.split("\n")].some(hasOpenQuote)) {
+      setError("A command has a quote that is not closed. Close it and save.");
+      return;
+    }
     setBusy(true);
     setError("");
     const id = editing ? draft.id : makeId(draft.name, projects);
     try {
       await api(`projects/${encodeURIComponent(id)}`, "PUT", {
-        ...draft,
+        ...fields,
         id,
         name: draft.name.trim(),
+        setup_command: splitCommandLine(setup.trim()),
+        checks: parseCommands(checks),
       });
       setDraft(null);
       setNotice("Project saved.");
@@ -286,11 +341,8 @@ export default function Projects({
     <div className="projects-page">
       <div className="projects-heading">
         <div>
-          <div className="projects-eyebrow">Workspace</div>
           <h1>Projects</h1>
-          <p>
-            Configure shared context and specialist access for each workspace.
-          </p>
+          <p>A project saves the repository, rules and checks for your runs.</p>
         </div>
         <button className="primary" onClick={() => openProject()}>
           <Plus /> New project
@@ -353,12 +405,9 @@ export default function Projects({
         </p>
       )}
       <div className="projects-list-head">
-        <div>
-          <h2>Project library</h2>
-          <small>
-            {visible.length} {visible.length === 1 ? "project" : "projects"}
-          </small>
-        </div>
+        <small>
+          {visible.length} {visible.length === 1 ? "project" : "projects"}
+        </small>
         <div className="project-search">
           <Search />
           <input
@@ -377,6 +426,7 @@ export default function Projects({
               <span className="project-icon">
                 <FolderKanban />
               </span>
+              <h2>{item.name}</h2>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -397,7 +447,6 @@ export default function Projects({
                 </button>
               </div>
             </div>
-            <h2>{item.name}</h2>
             <p className="project-objective">
               {text(item.objective) || "No objective defined yet."}
             </p>
@@ -408,7 +457,8 @@ export default function Projects({
             <div className="project-card-meta">
               <Layers3 /> {list(item.roles).length || "All"} roles ·{" "}
               {list(item.agents).length || "All"} agents ·{" "}
-              {list(item.skills).length} skills
+              {list(item.skills).length} skills · {commandsOf(item).length}{" "}
+              {commandsOf(item).length === 1 ? "check" : "checks"}
             </div>
             <div className="project-card-footer">
               <button type="button" onClick={() => openProject(item)}>
@@ -447,10 +497,7 @@ export default function Projects({
           {(close) => (
             <>
               <div className="project-drawer-header">
-                <div>
-                  <div className="projects-eyebrow">Project configuration</div>
-                  <h2>{editing ? "Edit project" : "New project"}</h2>
-                </div>
+                <h2>{editing ? "Edit project" : "New project"}</h2>
                 <button
                   type="button"
                   aria-label="Close editor"
@@ -471,7 +518,7 @@ export default function Projects({
                 />
               </label>
               <label>
-                Workspace path
+                Repository folder
                 <div className="flex items-center gap-2 mt-1.5">
                   <input
                     className="flex-1"
@@ -509,7 +556,70 @@ export default function Projects({
                   placeholder="Add project-specific instructions and constraints"
                 />
               </label>
-              <div className="project-section-heading">Specialist access</div>
+              <label className="consent">
+                <input
+                  type="checkbox"
+                  checked={draft.use_guide}
+                  aria-describedby="guide-help"
+                  onChange={(e) => update("use_guide", e.target.checked)}
+                />
+                <span>Share the project guide with every model</span>
+              </label>
+              <small id="guide-help" className="project-help">
+                The repository’s AGENTS.md (or else CLAUDE.md or GEMINI.md) is
+                given to every step, so all models follow the same rules.
+              </small>
+              {editing && (
+                <>
+                  <h3 className="project-section-heading">Saved notes</h3>
+                  <Notes
+                    notes={state.knowledge.filter(
+                      (k) => k.project === draft.id,
+                    )}
+                    reload={reload}
+                  />
+                </>
+              )}
+              <h3 className="project-section-heading">Setup and checks</h3>
+              <div>
+                <label>
+                  Setup command
+                  <input
+                    className="mono"
+                    value={draft.setup}
+                    onChange={(e) => update("setup", e.target.value)}
+                    placeholder="npm ci"
+                    aria-describedby="setup-help"
+                    spellCheck={false}
+                  />
+                </label>
+                <small id="setup-help" className="project-help">
+                  Optional, for example npm ci. Runs in each step’s private copy
+                  before the agent starts.
+                </small>
+                <Split raw={draft.setup} label="Setup command split" />
+              </div>
+              <div>
+                <label>
+                  Checks
+                  <textarea
+                    className="mono"
+                    rows={3}
+                    value={draft.checks}
+                    onChange={(e) => update("checks", e.target.value)}
+                    placeholder={"pytest -q\nnpm run typecheck"}
+                    aria-describedby="checks-help"
+                    spellCheck={false}
+                  />
+                </label>
+                <small id="checks-help" className="project-help">
+                  One command per line, for example pytest -q. They run after
+                  each step that edits files and has no checks of its own. Each
+                  box below is one argument; use quotes to keep spaces together.
+                </small>
+                <Split raw={draft.checks} label="Checks split" />
+              </div>
+              <h3 className="project-section-heading">Specialist access</h3>
               <Picker
                 label="Roles"
                 hint="Leave empty to allow all roles."
@@ -531,8 +641,21 @@ export default function Projects({
                 value={draft.skills}
                 onChange={(v) => update("skills", v)}
               />
+              <h3 className="project-section-heading">Workflow files</h3>
+              {editing &&
+              draft.workspace &&
+              draft.workspace ===
+                text(projects.find((p) => p.id === draft.id)?.workspace) ? (
+                <WorkflowFiles
+                  project={draft.id}
+                  teams={state.teams}
+                  reload={reload}
+                />
+              ) : (
+                <p>Save the project with a repository folder to use these.</p>
+              )}
               <ErrorState message={error} />
-              <div className="project-button-row">
+              <div className="project-button-row project-drawer-foot">
                 {editing && (
                   <button
                     type="button"

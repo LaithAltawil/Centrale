@@ -44,6 +44,8 @@ export type UsageRow = {
   measured_output_tokens: number;
   measured_tokens: number;
   measured_entries: number;
+  measured_cached_tokens?: number | null;
+  measured_cache_base_tokens?: number | null;
   estimated_input_tokens: number;
   estimated_output_tokens: number;
   estimated_tokens: number;
@@ -71,6 +73,7 @@ export type Task = {
   id: string;
   deps: string[];
   profile: string;
+  name?: string;
   provider: string;
   model?: string;
   status: string;
@@ -85,6 +88,70 @@ export type Task = {
   verifiers?: VerifierResult[];
   manifest?: SkillManifestItem[];
   attempts?: number;
+  verify_commands?: string[][];
+  setup_command?: string[];
+  setup?: VerifierResult;
+  verdict?: "approve" | "changes" | "unclear";
+  is_review?: boolean;
+  origin?: "" | "fix" | "follow_up";
+  round?: number;
+  picked?: Picked;
+  handover?: string;
+};
+
+export type TaskContext = {
+  brief: string;
+  handovers: { step: string; provider: string; text: string }[];
+  direct: string;
+  truncated: boolean;
+};
+
+export type Picked = {
+  job: string;
+  rank: number;
+  skipped: { model: string; reason: string }[];
+};
+
+export type StrengthResult = {
+  provider: string;
+  model: string;
+  steps: number;
+  checks_passed: number;
+  checks_failed: number;
+  approved: number;
+  changes_requested: number;
+  avg_tokens: number | null;
+};
+export type StrengthResults = {
+  jobs: Record<string, StrengthResult[]>;
+  minimum: number;
+};
+
+export type LineComment = { file: string; line: number; text: string };
+
+export type Issue = {
+  number: number;
+  title: string;
+  body: string;
+  url: string;
+  labels: string[];
+};
+
+export type IssueList = { available: boolean; reason: string; issues: Issue[] };
+
+export type WorkflowFile = {
+  path: string;
+  name: string;
+  digest: string;
+  valid: boolean;
+  error: string;
+  imported: boolean;
+  steps: {
+    id: string;
+    agent: string;
+    mode: string;
+    verify_commands: string[][];
+  }[];
 };
 
 export type Run = {
@@ -98,6 +165,9 @@ export type Run = {
   result: string;
   created: string;
   allow_write?: boolean;
+  budget?: number;
+  reviewer?: string;
+  fix_rounds?: number;
   tasks: Task[];
 };
 
@@ -161,20 +231,28 @@ export type TeamPick = {
 export type AppState = Registry & {
   projects: Entry[];
   policies: Entry[];
+  strengths?: Entry[];
   runs: Run[];
   selected?: Run;
 };
 
 export type Preview = {
   preview_id: string;
+  brief?: string;
   revision: string;
   budget: number;
   tasks: {
     id: string;
     profile: string;
+    name?: string;
     provider: string;
     model: string;
     prompt: string;
+    picked?: Picked;
+    mode?: string;
+    limit?: number;
+    setup_command?: string[];
+    verify_commands?: string[][];
     manifest: SkillManifestItem[];
   }[];
 };

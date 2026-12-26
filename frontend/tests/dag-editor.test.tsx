@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -9,29 +8,8 @@ import DagEditor, {
   splitCommandLine,
   validateDagNodes,
 } from "../src/features/dag/DagEditor";
+import { layoutLineMap, trackPath } from "../src/features/dag/lineMap";
 import type { DagNode, Entry } from "../src/api/types";
-
-vi.mock("@xyflow/react", () => ({
-  ReactFlow: ({
-    nodes,
-    children,
-  }: {
-    nodes: { id: string; data: { label: ReactNode } }[];
-    children?: ReactNode;
-  }) => (
-    <div data-testid="mock-reactflow">
-      {nodes.map((n, i) => (
-        <div key={`${n.id}-${i}`} data-testid={`rf-node-${n.id}`}>
-          {n.data.label}
-        </div>
-      ))}
-      {children}
-    </div>
-  ),
-  Background: () => null,
-  Controls: () => null,
-  Position: { Right: "right", Left: "left" },
-}));
 
 const sampleAgents: Entry[] = [
   { id: "coder", name: "Coder Agent", enabled: true },
@@ -124,46 +102,45 @@ describe("DagEditor pure helpers", () => {
     expect(detectCycle(diamond)).toBeNull();
 
     const selfDep = [makeNode({ id: "solo", deps: ["solo"] })];
-    expect(detectCycle(selfDep)).toContain('Self-dependency on stage "solo"');
+    expect(detectCycle(selfDep)).toContain(
+      'Step "solo" cannot wait for itself',
+    );
 
     const cycle = [
       makeNode({ id: "a", deps: ["c"] }),
       makeNode({ id: "b", deps: ["a"] }),
       makeNode({ id: "c", deps: ["b"] }),
     ];
-    expect(detectCycle(cycle)).toContain("Dependency cycle detected");
+    expect(detectCycle(cycle)).toContain("in a loop");
   });
 
   it("validateDagNodes reports empty, duplicate, cycle, missing agent, and missing workspace", () => {
     expect(validateDagNodes([], "")).toEqual([
-      "Add at least one stage to run a multi-stage DAG.",
+      "Add at least one step to run a workflow.",
     ]);
 
-    const duplicate = [
-      makeNode({ id: "build" }),
-      makeNode({ id: "build" }),
-    ];
+    const duplicate = [makeNode({ id: "build" }), makeNode({ id: "build" })];
     expect(validateDagNodes(duplicate, "")).toContain(
-      'Duplicate stage ID "build".',
+      'Two steps are named "build". Give each its own name.',
     );
 
     const selfAndNoAgent = [
       makeNode({ id: "loop", agent: "", deps: ["loop"] }),
     ];
     const selfWarnings = validateDagNodes(selfAndNoAgent, "");
-    expect(selfWarnings.some((w) => w.includes("needs an assigned agent"))).toBe(
+    expect(selfWarnings.some((w) => w.includes("needs an agent"))).toBe(true);
+    expect(selfWarnings.some((w) => w.includes("cannot wait for itself"))).toBe(
       true,
     );
-    expect(selfWarnings.some((w) => w.includes("cannot depend on itself"))).toBe(
+    expect(selfWarnings.some((w) => w.includes('"loop" cannot wait'))).toBe(
       true,
     );
-    expect(selfWarnings.some((w) => w.includes("Self-dependency"))).toBe(true);
 
     const writeNoWorkspace = [
       makeNode({ id: "edit", mode: "workspace-write" }),
     ];
-    expect(validateDagNodes(writeNoWorkspace, "   ")).toContain(
-      "Workspace-write stages require an absolute Git repository path.",
+    expect(validateDagNodes(writeNoWorkspace, "   ")).toContainEqual(
+      expect.stringContaining("Steps that edit files need a repository"),
     );
 
     const validDiamond = [
@@ -181,41 +158,36 @@ describe("DagEditor component", () => {
     render(<StatefulDagEditor initialNodes={[]} />);
 
     expect(screen.getByTestId("dag-warnings")).toHaveTextContent(
-      "Add at least one stage to run a multi-stage DAG.",
+      "Add at least one step to run a workflow.",
     );
 
     fireEvent.click(screen.getByTestId("dag-add-stage"));
     expect(screen.getByTestId("dag-stage-0")).toBeInTheDocument();
-    expect(screen.getByLabelText("Stage 1 ID")).toHaveValue("stage-1");
+    expect(screen.getByLabelText("Step 1 name")).toHaveValue("step-1");
     expect(screen.queryByTestId("dag-warnings")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("dag-add-stage"));
     expect(screen.getByTestId("dag-stage-1")).toBeInTheDocument();
-    expect(screen.getByLabelText("Stage 2 ID")).toHaveValue("stage-2");
+    expect(screen.getByLabelText("Step 2 name")).toHaveValue("step-2");
 
-    const depCheckbox = screen.getByRole("checkbox", { name: "stage-1" });
+    const depCheckbox = screen.getByRole("checkbox", { name: "step-1" });
     expect(depCheckbox).toBeChecked();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove stage stage-1" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove step step-1" }));
     expect(screen.queryByTestId("dag-stage-1")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Stage 1 ID")).toHaveValue("stage-2");
+    expect(screen.getByLabelText("Step 1 name")).toHaveValue("step-2");
   });
 
   it("shows dag-warnings on duplicate IDs and invalid workspace-write configuration", () => {
     render(
       <StatefulDagEditor
-        initialNodes={[
-          makeNode({ id: "dup" }),
-          makeNode({ id: "dup" }),
-        ]}
+        initialNodes={[makeNode({ id: "dup" }), makeNode({ id: "dup" })]}
         workspace=""
       />,
     );
 
     const warnings = screen.getByTestId("dag-warnings");
-    expect(warnings).toHaveTextContent('Duplicate stage ID "dup".');
+    expect(warnings).toHaveTextContent('Two steps are named "dup".');
   });
 
   it("shows explicit allow_write consent checkbox when switching a stage to workspace-write", () => {
@@ -229,7 +201,7 @@ describe("DagEditor component", () => {
 
     expect(screen.queryByTestId("dag-write-consent")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Stage 1 mode"), {
+    fireEvent.change(screen.getByLabelText("Step 1 file access"), {
       target: { value: "workspace-write" },
     });
 
@@ -258,5 +230,133 @@ describe("DagEditor component", () => {
       .querySelector('input[type="checkbox"]');
     fireEvent.click(controlledCheckboxes!);
     expect(onAllowWriteChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("line map layout", () => {
+  const steps = (spec: Record<string, string[]>) =>
+    Object.entries(spec).map(([id, deps]) => ({ id, deps }));
+  const spots = (spec: Record<string, string[]>) =>
+    layoutLineMap(steps(spec)).stations.map((s) => [s.col, s.row]);
+
+  it("places a single step, a chain and unconnected steps", () => {
+    expect(spots({ a: [] })).toEqual([[0, 0]]);
+    expect(spots({ a: [], b: ["a"], c: ["b"] })).toEqual([
+      [0, 0],
+      [1, 0],
+      [2, 0],
+    ]);
+    expect(spots({ a: [], b: [] })).toEqual([
+      [0, 0],
+      [0, 1],
+    ]);
+    expect(layoutLineMap([])).toMatchObject({ cols: 0, rows: 0 });
+  });
+
+  it("splits and joins on parallel tracks", () => {
+    expect(spots({ a: [], b: ["a"], c: ["a"] })).toEqual([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ]);
+    expect(spots({ a: [], b: [], c: ["a", "b"] })).toEqual([
+      [0, 0],
+      [0, 1],
+      [1, 0],
+    ]);
+    const diamond = layoutLineMap(
+      steps({ a: [], b: ["a"], c: ["a"], d: ["b", "c"] }),
+    );
+    expect(diamond.stations[3]).toEqual({ col: 2, row: 0 });
+    expect(diamond.tracks).toHaveLength(4);
+  });
+
+  it("keeps a skipping line off the stations it passes", () => {
+    const map = layoutLineMap(
+      steps({ a: [], b: ["a"], c: ["b"], d: ["a", "c"] }),
+    );
+    // The line from a to d runs on the second track.
+    expect(map.rows).toBe(2);
+    expect(map.tracks).toContainEqual({
+      from: { col: 1, row: 1 },
+      to: { col: 2, row: 1 },
+    });
+  });
+
+  it("ignores unknown dependencies and survives loops", () => {
+    expect(spots({ a: ["ghost"], b: ["b"] })).toEqual([
+      [0, 0],
+      [0, 1],
+    ]);
+    const loop = layoutLineMap(steps({ a: ["c"], b: ["a"], c: ["b"] }));
+    expect(loop.cols).toBe(3);
+    expect(loop.looped.sort()).toEqual([0, 1, 2]);
+  });
+
+  it("lays out 64 densely connected steps quickly without overlaps", () => {
+    const ids = Array.from({ length: 64 }, (_, i) => `s${i}`);
+    const map = layoutLineMap(
+      ids.map((id, i) => ({ id, deps: ids.slice(0, i) })),
+    );
+    expect(map.cols).toBe(64);
+    const wide = layoutLineMap(
+      ids.map((id, i) => ({ id, deps: i ? ["s0"] : [] })),
+    );
+    expect(new Set(wide.stations.map((s) => `${s.col}.${s.row}`)).size).toBe(
+      64,
+    );
+  });
+
+  it("keeps a fix chain on one track with the bypass below", () => {
+    const map = layoutLineMap(
+      steps({
+        "work-1": [],
+        review: ["work-1"],
+        "fix-1": ["work-1", "review"],
+        "review-1": ["fix-1"],
+      }),
+    );
+    expect(map.stations.map((s) => s.row)).toEqual([0, 0, 0, 0]);
+    expect(map.rows).toBe(2);
+  });
+
+  it("draws 45-degree switches with arcs and no curves", () => {
+    expect(trackPath(0, 0, 200, 0, 50, 100)).toBe("M0 0H200");
+    for (const d of [
+      trackPath(0, 0, 200, 60, 50, 100),
+      trackPath(0, 300, 200, 0, 50, 100),
+    ]) {
+      expect(d).toMatch(/A/);
+      expect(d).not.toMatch(/[CQ]|NaN/);
+    }
+  });
+});
+
+describe("line map in the editor", () => {
+  it("shows marks as text and focuses the card of a chosen station", () => {
+    render(
+      <StatefulDagEditor
+        workspace="C:/repo"
+        initialNodes={[
+          makeNode({ id: "a" }),
+          makeNode({
+            id: "b",
+            deps: ["a"],
+            mode: "workspace-write",
+            require_approval: true,
+            agent: "",
+          }),
+        ]}
+      />,
+    );
+    const station = screen.getByTestId("dag-station-1");
+    for (const text of [
+      "Can edit files",
+      "Needs your OK first",
+      "Has a problem",
+    ])
+      expect(station).toHaveTextContent(text);
+    fireEvent.click(station);
+    expect(screen.getByTestId("dag-stage-1")).toHaveFocus();
   });
 });

@@ -1,20 +1,24 @@
-import type { ReactNode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Inspector from "../src/features/inspector/Inspector";
 import type { Log, Run, Task, TraceEvent } from "../src/api/types";
 
-const apiMock = vi.fn<
-  (path: string, method?: string, body?: unknown) => Promise<unknown>
->();
-const confirmDialogMock = vi.fn<
-  (message: string, title?: string) => Promise<boolean>
->();
+const apiMock =
+  vi.fn<(path: string, method?: string, body?: unknown) => Promise<unknown>>();
+const confirmDialogMock =
+  vi.fn<(message: string, title?: string) => Promise<boolean>>();
 
 vi.mock("../src/api/client", async () => {
-  const actual = await vi.importActual<typeof import("../src/api/client")>(
-    "../src/api/client",
-  );
+  const actual =
+    await vi.importActual<typeof import("../src/api/client")>(
+      "../src/api/client",
+    );
   return {
     ...actual,
     api: (path: string, method?: string, body?: unknown) =>
@@ -23,44 +27,16 @@ vi.mock("../src/api/client", async () => {
 });
 
 vi.mock("../src/api/desktop", async () => {
-  const actual = await vi.importActual<typeof import("../src/api/desktop")>(
-    "../src/api/desktop",
-  );
+  const actual =
+    await vi.importActual<typeof import("../src/api/desktop")>(
+      "../src/api/desktop",
+    );
   return {
     ...actual,
     confirmDialog: (message: string, title?: string) =>
       confirmDialogMock(message, title),
   };
 });
-
-vi.mock("@xyflow/react", () => ({
-  ReactFlow: ({
-    nodes,
-    onNodeClick,
-    children,
-  }: {
-    nodes: { id: string; data: { label: ReactNode } }[];
-    onNodeClick?: (event: unknown, node: { id: string }) => void;
-    children?: ReactNode;
-  }) => (
-    <div data-testid="mock-reactflow">
-      {nodes.map((n) => (
-        <button
-          type="button"
-          key={n.id}
-          data-testid={`rf-node-${n.id}`}
-          onClick={() => onNodeClick?.({}, { id: n.id })}
-        >
-          {n.data.label}
-        </button>
-      ))}
-      {children}
-    </div>
-  ),
-  Background: () => null,
-  Controls: () => null,
-  Position: { Right: "right", Left: "left" },
-}));
 
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
@@ -139,9 +115,12 @@ describe("Inspector", () => {
       );
     });
 
-    fireEvent.change(screen.getByPlaceholderText(/Explain what should be changed/i), {
-      target: { value: "Add edge-case test" },
-    });
+    fireEvent.change(
+      screen.getByPlaceholderText(/Explain what should be changed/i),
+      {
+        target: { value: "Add edge-case test" },
+      },
+    );
     fireEvent.click(screen.getByTestId("task-reject-btn"));
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledWith(
@@ -151,9 +130,12 @@ describe("Inspector", () => {
       );
     });
 
-    fireEvent.change(screen.getByPlaceholderText(/Provide corrective guidance/i), {
-      target: { value: "Keep diff minimal" },
-    });
+    fireEvent.change(
+      screen.getByPlaceholderText(/Provide corrective guidance/i),
+      {
+        target: { value: "Keep diff minimal" },
+      },
+    );
     fireEvent.click(screen.getByTestId("task-steer-btn"));
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledWith(
@@ -331,9 +313,13 @@ describe("Inspector", () => {
       apiMock.mockClear();
       confirmDialogMock.mockClear();
       apiMock.mockRejectedValueOnce(blocked);
-      confirmDialogMock.mockResolvedValueOnce(true).mockResolvedValueOnce(answer);
+      confirmDialogMock
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(answer);
       fireEvent.change(branchInput, { target: { value: "feat/two" } });
-      await waitFor(() => expect(screen.getByTestId("export-branch-btn")).toBeEnabled());
+      await waitFor(() =>
+        expect(screen.getByTestId("export-branch-btn")).toBeEnabled(),
+      );
       fireEvent.click(screen.getByTestId("export-branch-btn"));
       await waitFor(() => expect(confirmDialogMock).toHaveBeenCalledTimes(2));
       expect(confirmDialogMock.mock.calls[1][0]).toContain("config.py");
@@ -392,5 +378,61 @@ describe("Inspector", () => {
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledTimes(4);
     });
+  });
+});
+
+describe("Inspector line map", () => {
+  const chain = [
+    makeTask({ id: "work-1", status: "completed" }),
+    makeTask({
+      id: "review",
+      profile: "reviewer",
+      deps: ["work-1"],
+      status: "completed",
+      is_review: true,
+      verdict: "changes",
+    }),
+    makeTask({
+      id: "fix-1",
+      deps: ["work-1", "review"],
+      status: "running",
+      origin: "fix",
+      round: 1,
+    }),
+    makeTask({
+      id: "review-1",
+      deps: ["fix-1"],
+      status: "pending",
+      origin: "fix",
+      round: 1,
+      is_review: true,
+    }),
+  ];
+
+  it("shows each step's state and selects the step of a station", async () => {
+    apiMock.mockResolvedValue([]);
+    render(
+      <Inspector run={makeRun({ tasks: chain })} act={vi.fn()} busy={false} />,
+    );
+    const map = screen.getByRole("list", { name: "Steps in run order" });
+    expect(within(map).getAllByRole("button")).toHaveLength(4);
+    expect(screen.getByTestId("map-station-review")).toHaveTextContent(
+      "Changes requested",
+    );
+    expect(screen.getByTestId("map-station-fix-1")).toHaveTextContent(
+      /Fix 1.*Running/,
+    );
+    fireEvent.click(screen.getByTestId("map-station-fix-1"));
+    expect(screen.getByTestId("map-station-fix-1")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(screen.getByRole("heading", { name: "Fix 1" })).toBeInTheDocument();
+  });
+
+  it("has no map for a single step", () => {
+    apiMock.mockResolvedValue([]);
+    render(<Inspector run={makeRun()} act={vi.fn()} busy={false} />);
+    expect(screen.queryByText("How steps connect")).not.toBeInTheDocument();
   });
 });

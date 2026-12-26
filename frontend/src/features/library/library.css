@@ -8,48 +8,19 @@
   flex-direction: column;
   gap: 16px;
 }
-.library-intro {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 23px 25px;
-  border: 1px solid var(--lib-line);
-  border-radius: 17px;
-  background: var(--surface);
+.library-intro h1 {
+  margin: 0;
 }
-.library-intro-icon,
+.library-intro p {
+  color: var(--lib-muted);
+  margin: 4px 0 0;
+}
 .library-icon {
   display: grid;
   place-items: center;
   flex: none;
   color: var(--lib-accent);
   background: var(--accent-soft);
-  border: 1px solid var(--line);
-}
-.library-intro-icon {
-  width: 54px;
-  height: 54px;
-  border-radius: 15px;
-  background: var(--surface);
-}
-.library-intro-icon svg {
-  width: 26px;
-  height: 26px;
-}
-.library-eyebrow {
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-.library-intro h2 {
-  font-size: 23px;
-  margin: 2px 0;
-}
-.library-intro p {
-  color: var(--lib-muted);
-  margin: 0;
 }
 .library-toolbar {
   display: flex;
@@ -110,14 +81,17 @@
 .library-card-top {
   width: 100%;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 3px;
+  gap: 11px;
+  align-items: flex-start;
+}
+.library-title {
+  flex: 1;
+  min-width: 0;
 }
 .library-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
 }
 .library-icon svg {
   width: 21px;
@@ -144,14 +118,16 @@
   letter-spacing: 0.035em;
 }
 .library-card h2 {
-  font-size: 18px;
+  font-size: 16px;
   color: var(--lib-ink);
   line-height: 1.3;
   margin: 0;
 }
 .library-id {
+  display: block;
   color: var(--lib-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .library-description,
 .library-meta {
@@ -222,4 +198,106 @@
   .library-toolbar > .primary {
     flex: 1;
   }
+}
+
+/* Editor drawer. Two classes so these win over the shared drawer rules. */
+.drawer.catalog-drawer {
+  color: var(--ink);
+  gap: 16px;
+  padding-block: 0;
+}
+.drawer-head,
+.drawer-foot {
+  position: sticky;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface);
+  margin-inline: -26px;
+  padding: 16px 26px;
+}
+.drawer-head {
+  top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-foot {
+  bottom: 0;
+  margin-top: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.drawer-head h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.drawer-head button {
+  border: 0;
+  padding: 7px;
+}
+.drawer-foot .delete {
+  margin-right: auto;
+  color: var(--bad);
+}
+.catalog-drawer textarea {
+  resize: vertical;
+}
+.catalog-drawer .check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.choice-list,
+.team-member {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice-list legend small {
+  font-weight: 400;
+  margin-left: 6px;
+}
+.choice-list input[type="search"] {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.choice-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 170px;
+  overflow: auto;
+  padding: 3px;
+}
+.choice-options button {
+  padding: 5px 11px;
+  font-size: 13px;
+  border-radius: 20px;
+}
+.choice-options button.selected {
+  border-color: var(--accent);
+}
+.choice-options svg {
+  width: 13px;
+  height: 13px;
+}
+.team-member {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.team-member legend {
+  float: left;
+  width: 100%;
+  margin: 0;
+  font-weight: 640;
+  font-size: 15px;
+}
+.team-member textarea {
+  resize: vertical;
 }

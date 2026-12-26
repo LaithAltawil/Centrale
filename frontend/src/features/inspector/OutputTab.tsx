@@ -1,22 +1,32 @@
 import { Copy } from "lucide-react";
-import type { Task } from "../../api/types";
+import type { Entry, Task } from "../../api/types";
+import Handover from "./Handover";
 import { providerName } from "../providers/names";
-import { modeLabel } from "../../ui/status";
+import { modeLabel, verdictLabel, verdictTone } from "../../ui/status";
 import StatusBadge from "../../ui/StatusBadge";
 import { EmptyState } from "../../ui/States";
 
 export default function OutputTab({
   current,
   copy,
+  project,
+  onSaved,
 }: {
   current: Task;
   copy: (text: string, notice: string) => void;
+  project?: Entry;
+  onSaved: () => void;
 }) {
   return (
     <>
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <StatusBadge status={current.status} />
+          {verdictLabel(current) && (
+            <span className={"pill " + verdictTone(current)}>
+              {verdictLabel(current)}
+            </span>
+          )}
           <small>
             {providerName(current.provider)}
             {current.model ? ` / ${current.model}` : ""} ·{" "}
@@ -40,6 +50,14 @@ export default function OutputTab({
         <div role="alert" data-testid="task-error-banner">
           {current.error}
         </div>
+      )}
+
+      {current.handover && (
+        <Handover
+          handover={current.handover}
+          project={project}
+          onSaved={onSaved}
+        />
       )}
 
       <div>

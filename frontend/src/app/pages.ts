@@ -1,6 +1,8 @@
 import {
   Blocks,
+  Compass,
   Folder,
+  GitFork,
   History,
   House,
   Settings,
@@ -9,8 +11,10 @@ import {
 
 export type Page =
   | "command"
+  | "strengths"
   | "sessions"
   | "projects"
+  | "repository"
   | "teams"
   | "agents"
   | "roles"
@@ -22,8 +26,10 @@ export type Page =
 
 export const labels: Record<Page, string> = {
   command: "Home",
+  strengths: "Strengths",
   sessions: "Runs",
   projects: "Projects",
+  repository: "Repository",
   teams: "Teams",
   agents: "Agents",
   roles: "Roles",
@@ -37,8 +43,10 @@ export const labels: Record<Page, string> = {
 /** Sidebar sections. A section with several pages shows them as sub-navigation. */
 export const sections: { label: string; icon: LucideIcon; pages: Page[] }[] = [
   { label: "Home", icon: House, pages: ["command"] },
+  { label: "Strengths", icon: Compass, pages: ["strengths"] },
   { label: "Runs", icon: History, pages: ["sessions"] },
   { label: "Projects", icon: Folder, pages: ["projects"] },
+  { label: "Repository", icon: GitFork, pages: ["repository"] },
   {
     label: "Library",
     icon: Blocks,

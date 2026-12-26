@@ -1,9 +1,9 @@
-import { useMemo } from "react";
-import { ReactFlow, Background, Controls, Position } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, AlertTriangle, ShieldAlert } from "lucide-react";
 import type { DagNode, Entry } from "../../api/types";
 import { useRawText } from "../../ui/useRawText";
+import LineMapView from "./LineMapView";
+import "./dag.css";
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -15,6 +15,9 @@ export function splitCommandLine(line: string): string[] {
 
   for (const ch of line) {
     if (escaping) {
+      // Only quotes, spaces and backslashes are escaped, so Windows paths
+      // such as tests\unit stay as typed.
+      if (!/[\s"'\\]/.test(ch)) current += "\\";
       current += ch;
       escaping = false;
       continue;
@@ -49,12 +52,16 @@ export function splitCommandLine(line: string): string[] {
   return args;
 }
 
+/** True when a line opens a quote and never closes it. */
+export const hasOpenQuote = (line: string) =>
+  /["']/.test(line.replace(/\\.|"(?:\\.|[^"\\])*"|'[^']*'/g, ""));
+
 export function formatCommands(cmds: string[][]): string {
   return cmds
     .map((argv) =>
       argv
         .map((arg) =>
-          /[\s'"]/.test(arg)
+          /[\s'"]|\\\\|\\$/.test(arg)
             ? `"${arg.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
             : arg,
         )
@@ -99,7 +106,7 @@ function ListTextarea<T>({
     <label>
       {label}
       <textarea
-        rows={2}
+        rows={3}
         value={raw}
         placeholder={placeholder}
         onChange={(e) => edit(e.target.value)}
@@ -117,11 +124,11 @@ export function detectCycle(nodes: DagNode[]): string | null {
     if (!node) return null;
     state.set(id, 1);
     for (const dep of node.deps) {
-      if (dep === id) return `Self-dependency on stage "${id}".`;
+      if (dep === id) return `Step "${id}" cannot wait for itself.`;
       if (!byId.has(dep)) continue;
       const st = state.get(dep);
       if (st === 1) {
-        return `Dependency cycle detected: ${[...trail, id, dep].join(" -> ")}.`;
+        return `These steps wait for each other in a loop: ${[...trail, id, dep].join(" -> ")}. Untick one of them under "Runs after".`;
       }
       if (!st) {
         const found = visit(dep, [...trail, id]);
@@ -140,44 +147,36 @@ export function detectCycle(nodes: DagNode[]): string | null {
   return null;
 }
 
+/** Problems that belong to one step, shown on its card and in the summary. */
+function stepProblems(nodes: DagNode[], index: number): string[] {
+  const node = nodes[index];
+  const id = node.id.trim();
+  const who = id ? `Step "${node.id}"` : `Step ${index + 1}`;
+  const problems: string[] = [];
+  if (!id) problems.push(`Step ${index + 1} needs a name.`);
+  else if (!SLUG_RE.test(id))
+    problems.push(
+      `${who}: start the name with a letter or number and use only letters, numbers, ".", "_" or "-".`,
+    );
+  else if (nodes.slice(0, index).some((n) => n.id.trim() === id))
+    problems.push(`Two steps are named "${node.id}". Give each its own name.`);
+  if (!node.agent) problems.push(`${who} needs an agent. Choose one.`);
+  if (node.deps.includes(node.id))
+    problems.push(`${who} cannot wait for itself.`);
+  return problems;
+}
+
 export function validateDagNodes(
   nodes: DagNode[],
   workspace: string,
 ): string[] {
-  const warnings: string[] = [];
-  if (!nodes.length) {
-    warnings.push("Add at least one stage to run a multi-stage DAG.");
-    return warnings;
-  }
-  const seen = new Set<string>();
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    if (!node.id.trim()) {
-      warnings.push(`Stage #${i + 1} has an empty ID.`);
-    } else if (!SLUG_RE.test(node.id.trim())) {
-      warnings.push(
-        `Stage "${node.id}" ID must start with a letter/number and contain only letters, digits, ".", "_", or "-".`,
-      );
-    } else if (seen.has(node.id.trim())) {
-      warnings.push(`Duplicate stage ID "${node.id}".`);
-    } else {
-      seen.add(node.id.trim());
-    }
-    if (!node.agent) {
-      warnings.push(
-        `Stage "${node.id || `#${i + 1}`}" needs an assigned agent.`,
-      );
-    }
-    if (node.deps.includes(node.id)) {
-      warnings.push(`Stage "${node.id}" cannot depend on itself.`);
-    }
-  }
+  if (!nodes.length) return ["Add at least one step to run a workflow."];
+  const warnings = nodes.flatMap((_, i) => stepProblems(nodes, i));
   const cycle = detectCycle(nodes);
   if (cycle) warnings.push(cycle);
-  const hasWrite = nodes.some((n) => n.mode === "workspace-write");
-  if (hasWrite && !workspace.trim()) {
+  if (nodes.some((n) => n.mode === "workspace-write") && !workspace.trim()) {
     warnings.push(
-      "Workspace-write stages require an absolute Git repository path.",
+      "Steps that edit files need a repository. Enter its full folder path in the Git repository field.",
     );
   }
   return warnings;
@@ -186,10 +185,10 @@ export function validateDagNodes(
 function makeStageId(nodes: DagNode[]): string {
   const used = new Set(nodes.map((n) => n.id));
   for (let i = nodes.length + 1; i < 1000; i++) {
-    const candidate = `stage-${i}`;
+    const candidate = `step-${i}`;
     if (!used.has(candidate)) return candidate;
   }
-  return `stage-${Date.now()}`;
+  return `step-${Date.now()}`;
 }
 
 export type DagEditorProps = {
@@ -218,6 +217,14 @@ export default function DagEditor({
   const hasWrite = nodes.some((n) => n.mode === "workspace-write");
   const availableModels = models.filter((m) => m.enabled);
   const enabledAgents = agents.filter((a) => a.enabled);
+  const root = useRef<HTMLDivElement>(null);
+  // Where focus goes after adding or removing a step, for keyboard users.
+  const [focus, setFocus] = useState("");
+  useEffect(() => {
+    if (!focus) return;
+    root.current?.querySelector<HTMLElement>(focus)?.focus();
+    setFocus("");
+  }, [focus]);
 
   function addStage() {
     const id = makeStageId(nodes);
@@ -237,6 +244,7 @@ export default function DagEditor({
         fallback_model: "",
       },
     ]);
+    setFocus(`[data-step-name="${nodes.length}"]`);
   }
 
   function removeStage(index: number) {
@@ -245,6 +253,7 @@ export default function DagEditor({
       .filter((_, i) => i !== index)
       .map((n) => ({ ...n, deps: n.deps.filter((d) => d !== removed) }));
     onChange(next);
+    setFocus('[data-testid="dag-add-stage"]');
   }
 
   function updateStage(index: number, patch: Partial<DagNode>) {
@@ -265,108 +274,72 @@ export default function DagEditor({
     onChange(next);
   }
 
+  const wouldLoop = (index: number, depId: string) =>
+    !!detectCycle(
+      nodes.map((n, i) =>
+        i === index ? { ...n, deps: [...n.deps, depId] } : n,
+      ),
+    );
+
   function toggleDep(index: number, depId: string) {
     const stage = nodes[index];
     if (depId === stage.id) return;
     const has = stage.deps.includes(depId);
-    const nextDeps = has
-      ? stage.deps.filter((d) => d !== depId)
-      : [...stage.deps, depId];
-    if (!has) {
-      const trial = nodes.map((n, i) =>
-        i === index ? { ...n, deps: nextDeps } : n,
-      );
-      if (detectCycle(trial)) return;
-    }
-    updateStage(index, { deps: nextDeps });
+    if (!has && wouldLoop(index, depId)) return;
+    updateStage(index, {
+      deps: has
+        ? stage.deps.filter((d) => d !== depId)
+        : [...stage.deps, depId],
+    });
   }
 
-  const flow = useMemo(() => {
-    const validIds = new Set(nodes.map((n) => n.id));
-    const depth = (node: DagNode, seen: string[] = []): number => {
-      if (seen.includes(node.id)) return 0;
-      const deps = node.deps.filter((d) => validIds.has(d) && d !== node.id);
-      if (!deps.length) return 0;
-      return Math.max(
-        0,
-        ...deps.map((d) => {
-          const target = nodes.find((x) => x.id === d);
-          return target ? 1 + depth(target, [...seen, node.id]) : 0;
-        }),
-      );
-    };
-    const counts: Record<number, number> = {};
-    const rfNodes = nodes.map((n, idx) => {
-      const col = depth(n);
-      counts[col] = (counts[col] || 0) + 1;
-      const agentName =
-        agents.find((a) => a.id === n.agent)?.name ?? (n.agent || "unassigned");
-      return {
-        id: n.id || `stage-idx-${idx}`,
-        position: { x: col * 230, y: (counts[col] - 1) * 105 },
-        sourcePosition: Position.Right,
-        targetPosition: Position.Left,
-        data: {
-          label: (
-            <div className="dag-node-label">
-              <strong>{n.id || "(unnamed)"}</strong>
-              <div>{agentName}</div>
-              <small>
-                {n.mode}
-                {n.require_approval ? " · HITL" : ""}
-              </small>
-            </div>
-          ),
-        },
-      };
-    });
-    const rfEdges = nodes.flatMap((n) =>
-      n.deps
-        .filter((d) => validIds.has(d) && d !== n.id)
-        .map((d) => ({
-          id: `${d}->${n.id}`,
-          source: d,
-          target: n.id,
-        })),
-    );
-    return { rfNodes, rfEdges };
-  }, [nodes, agents]);
-
   return (
-    <div className="dag-editor" data-testid="dag-editor">
-      <div className="flex items-center justify-between flex-wrap gap-2">
+    <div className="dag-editor" data-testid="dag-editor" ref={root}>
+      <div className="dag-head">
         <div>
-          <strong>Multi-stage DAG</strong>
-          <small className="ml-2">
-            {nodes.length} {nodes.length === 1 ? "stage" : "stages"}
+          <strong>Workflow</strong>
+          <small>
+            {nodes.length} {nodes.length === 1 ? "step" : "steps"}
           </small>
         </div>
         <button type="button" onClick={addStage} data-testid="dag-add-stage">
-          <Plus /> Add stage
+          <Plus /> Add step
         </button>
       </div>
 
+      {!nodes.length && (
+        <p>
+          A workflow is a list of steps. Each step gives one agent one job, and
+          can wait for earlier steps.
+        </p>
+      )}
+
       {nodes.length > 0 && (
-        <div className="dag-canvas">
-          <ReactFlow
-            fitView
-            fitViewOptions={{ maxZoom: 1 }}
-            nodes={flow.rfNodes}
-            edges={flow.rfEdges}
-            nodesDraggable={false}
-            nodesConnectable={false}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-          </ReactFlow>
-        </div>
+        <LineMapView
+          label="Workflow map, in run order"
+          onPick={(i) => setFocus(`[data-card="${i}"]`)}
+          steps={nodes.map((node, i) => ({
+            id: node.id,
+            deps: node.deps,
+            name: node.id || `Step ${i + 1}`,
+            detail:
+              agents.find((a) => a.id === node.agent)?.name ??
+              (node.agent || "No agent"),
+            testId: `dag-station-${i}`,
+            marks: [
+              ...(node.mode === "workspace-write" ? (["edit"] as const) : []),
+              ...(node.require_approval ? (["ok"] as const) : []),
+              ...(stepProblems(nodes, i).length ? (["problem"] as const) : []),
+            ],
+          }))}
+        />
       )}
 
       {warnings.length > 0 && (
         <div className="dag-warnings" role="alert" data-testid="dag-warnings">
           {warnings.map((w, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <AlertTriangle />
+            <div key={i}>
+              <AlertTriangle aria-hidden="true" />
               <span>{w}</span>
             </div>
           ))}
@@ -380,136 +353,145 @@ export default function DagEditor({
             checked={allowWrite}
             onChange={(e) => onAllowWriteChange(e.target.checked)}
           />
-          <ShieldAlert />
+          <ShieldAlert aria-hidden="true" />
           <span>
-            Allow workspace writes in isolated Git worktrees for stages set to{" "}
-            <code>workspace-write</code>
+            Allow steps to edit files. Each one works in a private copy of your
+            repository, not in your own folder.
           </span>
         </label>
       )}
 
-      <div className="dag-stage-list">
+      <ol className="dag-steps">
         {nodes.map((stage, index) => {
           const otherStages = nodes.filter((_, i) => i !== index && _.id);
+          const problems = stepProblems(nodes, index);
+          const n = index + 1;
+          const errorId = `dag-step-${index}-errors`;
           return (
-            <fieldset
-              className="dag-stage-card"
-              key={index}
-              data-testid={`dag-stage-${index}`}
-            >
-              <legend className="flex items-center justify-between w-full gap-2">
-                <span>
-                  Stage {index + 1}: {stage.id || "(unnamed)"}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Remove stage ${stage.id || index + 1}`}
-                  onClick={() => removeStage(index)}
-                >
-                  <Trash2 /> Remove
-                </button>
-              </legend>
-              <div className="dag-grid">
+            <li key={index} className="dag-step">
+              <span className="dag-number" aria-hidden="true">
+                {n}
+              </span>
+              <fieldset
+                className={problems.length ? "dag-card invalid" : "dag-card"}
+                data-testid={`dag-stage-${index}`}
+                data-card={index}
+                tabIndex={-1}
+                aria-describedby={problems.length ? errorId : undefined}
+              >
+                <legend className="sr-only">
+                  Step {n}: {stage.id || "(unnamed)"}
+                </legend>
+                <div className="dag-card-head">
+                  <div>
+                    <strong>{stage.id || "(unnamed)"}</strong>
+                    <small>
+                      {stage.deps.length
+                        ? "Waits for " + stage.deps.join(", ")
+                        : "Starts right away"}
+                      {stage.require_approval ? " · Needs your OK first" : ""}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Remove step ${stage.id || n}`}
+                    onClick={() => removeStage(index)}
+                  >
+                    <Trash2 /> Remove
+                  </button>
+                </div>
+                {problems.length > 0 && (
+                  <ul className="dag-problems" id={errorId}>
+                    {problems.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="dag-grid">
+                  <label>
+                    Step name
+                    <input
+                      value={stage.id}
+                      placeholder="plan"
+                      data-step-name={index}
+                      aria-label={`Step ${n} name`}
+                      aria-invalid={problems.some((p) => p.includes("name"))}
+                      onChange={(e) =>
+                        updateStage(index, { id: e.target.value.trim() })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Agent
+                    <select
+                      value={stage.agent}
+                      aria-label={`Step ${n} agent`}
+                      aria-invalid={!stage.agent}
+                      onChange={(e) =>
+                        updateStage(index, { agent: e.target.value })
+                      }
+                    >
+                      <option value="">Choose an agent…</option>
+                      {enabledAgents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    File access
+                    <select
+                      value={stage.mode}
+                      aria-label={`Step ${n} file access`}
+                      onChange={(e) =>
+                        updateStage(index, {
+                          mode:
+                            e.target.value === "workspace-write"
+                              ? "workspace-write"
+                              : "read-only",
+                        })
+                      }
+                    >
+                      <option value="read-only">Read only</option>
+                      <option value="workspace-write">Can edit files</option>
+                    </select>
+                  </label>
+                </div>
                 <label>
-                  Stage ID
-                  <input
-                    value={stage.id}
-                    placeholder="plan"
-                    aria-label={`Stage ${index + 1} ID`}
+                  What should this step do?
+                  <textarea
+                    rows={2}
+                    value={stage.duty}
+                    placeholder="For example: add a test for the bug"
                     onChange={(e) =>
-                      updateStage(index, { id: e.target.value.trim() })
+                      updateStage(index, { duty: e.target.value })
                     }
                   />
                 </label>
-                <label>
-                  Agent
-                  <select
-                    value={stage.agent}
-                    aria-label={`Stage ${index + 1} agent`}
-                    onChange={(e) =>
-                      updateStage(index, { agent: e.target.value })
-                    }
+                {otherStages.length > 0 && (
+                  <div
+                    className="dag-deps"
+                    role="group"
+                    aria-label={`Step ${n} runs after`}
                   >
-                    <option value="">Select agent…</option>
-                    {enabledAgents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Mode
-                  <select
-                    value={stage.mode}
-                    aria-label={`Stage ${index + 1} mode`}
-                    onChange={(e) =>
-                      updateStage(index, {
-                        mode:
-                          e.target.value === "workspace-write"
-                            ? "workspace-write"
-                            : "read-only",
-                      })
-                    }
-                  >
-                    <option value="read-only">read-only</option>
-                    <option value="workspace-write">workspace-write</option>
-                  </select>
-                </label>
-                <label>
-                  Fallback model (optional)
-                  <select
-                    value={stage.fallback_model}
-                    aria-label={`Stage ${index + 1} fallback model`}
-                    onChange={(e) =>
-                      updateStage(index, { fallback_model: e.target.value })
-                    }
-                  >
-                    <option value="">None</option>
-                    {availableModels.map((m) => (
-                      <option key={m.id} value={String(m.model || m.id)}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label>
-                Duty / stage instructions
-                <textarea
-                  rows={2}
-                  value={stage.duty}
-                  placeholder="Describe this stage's specific responsibility…"
-                  onChange={(e) => updateStage(index, { duty: e.target.value })}
-                />
-              </label>
-              {otherStages.length > 0 && (
-                <div className="dag-deps">
-                  <small>Depends on:</small>
-                  <div className="flex flex-wrap gap-3">
+                    <span>Runs after</span>
                     {otherStages.map((other) => {
                       const checked = stage.deps.includes(other.id);
-                      const wouldCycle =
-                        !checked &&
-                        !!detectCycle(
-                          nodes.map((n, i) =>
-                            i === index
-                              ? { ...n, deps: [...n.deps, other.id] }
-                              : n,
-                          ),
-                        );
+                      const loop = !checked && wouldLoop(index, other.id);
                       return (
                         <label
                           key={other.id}
-                          className="inline-flex items-center gap-1.5"
                           title={
-                            wouldCycle ? "Would create a dependency cycle" : ""
+                            loop
+                              ? "Not possible: that step already waits for this one"
+                              : undefined
                           }
                         >
                           <input
                             type="checkbox"
                             checked={checked}
-                            disabled={wouldCycle}
+                            disabled={loop}
                             onChange={() => toggleDep(index, other.id)}
                           />
                           <span>{other.id}</span>
@@ -517,48 +499,73 @@ export default function DagEditor({
                       );
                     })}
                   </div>
-                </div>
-              )}
-              {stage.mode === "workspace-write" && (
-                <div className="dag-grid">
-                  <ListTextarea
-                    label="Allowed paths (comma or newline separated)"
-                    placeholder={"src/\ntests/"}
-                    value={stage.allowed_paths}
-                    format={formatPaths}
-                    parse={parsePaths}
-                    onChange={(allowed_paths) =>
-                      updateStage(index, { allowed_paths })
+                )}
+                {stage.mode === "workspace-write" && (
+                  <div className="dag-grid">
+                    <ListTextarea
+                      label="Only edit these folders or files (optional)"
+                      placeholder={"src/\ntests/"}
+                      value={stage.allowed_paths}
+                      format={formatPaths}
+                      parse={parsePaths}
+                      onChange={(allowed_paths) =>
+                        updateStage(index, { allowed_paths })
+                      }
+                    />
+                    <ListTextarea
+                      label="Checks to run after (one command per line)"
+                      placeholder={"pytest -q\nnpm run typecheck"}
+                      value={stage.verify_commands}
+                      format={formatCommands}
+                      parse={parseCommands}
+                      onChange={(verify_commands) =>
+                        updateStage(index, { verify_commands })
+                      }
+                    />
+                  </div>
+                )}
+                <label className="dag-check">
+                  <input
+                    type="checkbox"
+                    checked={stage.require_approval}
+                    onChange={(e) =>
+                      updateStage(index, {
+                        require_approval: e.target.checked,
+                      })
                     }
                   />
-                  <ListTextarea
-                    label="Verify commands (one per line)"
-                    placeholder={"pytest -q\nnpm run typecheck"}
-                    value={stage.verify_commands}
-                    format={formatCommands}
-                    parse={parseCommands}
-                    onChange={(verify_commands) =>
-                      updateStage(index, { verify_commands })
-                    }
-                  />
-                </div>
-              )}
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={stage.require_approval}
-                  onChange={(e) =>
-                    updateStage(index, { require_approval: e.target.checked })
-                  }
-                />
-                <span>
-                  Require human approval before continuing (HITL gate)
-                </span>
-              </label>
-            </fieldset>
+                  <span>Ask for my OK before this step starts</span>
+                </label>
+                <details open={!!stage.fallback_model || undefined}>
+                  <summary>Backup model</summary>
+                  <label>
+                    Use if the agent's own model fails
+                    <select
+                      value={stage.fallback_model}
+                      aria-label={`Step ${n} backup model`}
+                      onChange={(e) =>
+                        updateStage(index, { fallback_model: e.target.value })
+                      }
+                    >
+                      <option value="">No backup</option>
+                      {availableModels.map((m) => (
+                        <option key={m.id} value={String(m.model || m.id)}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </details>
+              </fieldset>
+            </li>
           );
         })}
-      </div>
+      </ol>
+      {nodes.length > 1 && (
+        <button type="button" className="dag-add-more" onClick={addStage}>
+          <Plus /> Add another step
+        </button>
+      )}
     </div>
   );
 }

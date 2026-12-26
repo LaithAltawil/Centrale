@@ -1,10 +1,13 @@
-import { Folder } from "lucide-react";
+import { useState } from "react";
+import { CircleDot, Folder } from "lucide-react";
 import { confirmDialog } from "../../api/desktop";
-import type { AppState } from "../../api/types";
+import type { AppState, Issue } from "../../api/types";
 import type { Page } from "../../app/pages";
 import { providerName } from "../providers/names";
 import Composer from "./Composer";
 import FirstRun from "./FirstRun";
+import IssuePicker from "./IssuePicker";
+import { issueObjective } from "./issue";
 import type { Composer as Draft } from "./useComposer";
 
 const STARTERS = [
@@ -40,7 +43,7 @@ export default function Home({
   busy: boolean;
   reload: () => void;
   navigate: (page: Page) => void;
-  loadProject: (key: string) => Promise<void>;
+  loadProject: (key: string) => Promise<unknown>;
   onPreview: () => void;
   onLaunch: () => void;
 }) {
@@ -50,16 +53,31 @@ export default function Home({
     write,
     target,
     assign,
-    setMode,
+    chooseSize,
     invalidatePreview,
     allowed,
   } = draft;
   const starters = STARTERS.filter(([key]) =>
     state.teams.some((t) => t.id === key && allowed(t)),
   );
-  function applyStarter(key: string, prompt: string) {
+  const [picking, setPicking] = useState(false);
+  async function pickIssue(issue: Issue) {
+    if (
+      objective.trim() &&
+      !(await confirmDialog(
+        "Replace your objective with this issue?",
+        "Use issue",
+      ))
+    )
+      return;
     invalidatePreview();
-    setMode("simple");
+    // 12000 is the longest objective the server takes; keep the link whole.
+    write(issueObjective(issue));
+    draft.setIssue({ number: issue.number, url: issue.url });
+    setPicking(false);
+  }
+  function applyStarter(key: string, prompt: string) {
+    chooseSize("full");
     assign(key);
     if (!objective.trim()) write(prompt);
     document.querySelector("textarea")?.focus();
@@ -115,13 +133,25 @@ export default function Home({
         {starters.map(([key, label, prompt]) => (
           <button
             key={key}
-            className={target === key ? "selected" : ""}
+            className={
+              draft.size === "full" && target === key ? "selected" : ""
+            }
             onClick={() => applyStarter(key, prompt)}
           >
             {label}
           </button>
         ))}
+        <button type="button" onClick={() => setPicking(true)}>
+          <CircleDot /> Start from a GitHub issue
+        </button>
       </div>
+      {picking && (
+        <IssuePicker
+          project={project}
+          onPick={(issue) => void pickIssue(issue)}
+          onClose={() => setPicking(false)}
+        />
+      )}
       <Composer
         state={state}
         draft={draft}
@@ -129,6 +159,7 @@ export default function Home({
         reload={reload}
         onPreview={onPreview}
         onLaunch={onLaunch}
+        navigate={navigate}
       />
       <div className="provider-line">
         <span>

@@ -5,9 +5,11 @@ import {
   Bar,
   XAxis,
   YAxis,
+  CartesianGrid,
   Tooltip,
   Legend,
 } from "recharts";
+import "./usage.css";
 import { api } from "../../api/client";
 import type { Entry, Provider, UsageSummary } from "../../api/types";
 import { QuotaPanel } from "../quota/QuotaPanel";
@@ -18,6 +20,104 @@ export type UsageProps = {
   projects?: Entry[];
   providers?: Provider[];
 };
+
+const compact = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+const dayLabel = (day: string) => {
+  const date = new Date(day + "T00:00:00");
+  return Number.isNaN(date.getTime())
+    ? day
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+};
+
+/** Share of measured input read from cache. Silence is not zero. */
+function fromCache(row: UsageSummary["by_provider"][number]) {
+  const cached = row.measured_cached_tokens;
+  const base = row.measured_cache_base_tokens;
+  if (cached == null || !base) return "Not reported";
+  const share = Math.round((cached / base) * 100);
+  return `${Math.min(share, 100)}%`;
+}
+
+/** Measured and estimated stand side by side and are never stacked or added. */
+function TokenChart({
+  label,
+  data,
+  x,
+  format,
+}: {
+  label: string;
+  data: object[];
+  x: string;
+  format: (value: string) => string;
+}) {
+  const tick = { fill: "var(--muted)", fontSize: 12 };
+  return (
+    <div role="img" aria-label={label + ". The table has the same numbers."}>
+      <ResponsiveContainer width="100%" height={250}>
+        <BarChart data={data} barGap={2}>
+          <CartesianGrid vertical={false} stroke="var(--line)" />
+          <XAxis
+            dataKey={x}
+            tickFormatter={format}
+            tick={tick}
+            tickLine={false}
+            axisLine={{ stroke: "var(--line)" }}
+          />
+          <YAxis
+            width={48}
+            tick={tick}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v: number) => compact.format(v)}
+          />
+          <Tooltip
+            cursor={{ fill: "var(--accent-soft)", opacity: 0.5 }}
+            content={({ active, payload, label: at }) =>
+              active && payload?.length ? (
+                <div className="chart-tip">
+                  <strong>{format(String(at))}</strong>
+                  {payload.map((entry) => (
+                    <div key={String(entry.dataKey)}>
+                      <i style={{ background: entry.color }} />
+                      {entry.name}
+                      <b>{Number(entry.value).toLocaleString()}</b>
+                    </div>
+                  ))}
+                </div>
+              ) : null
+            }
+          />
+          <Legend
+            iconType="square"
+            iconSize={10}
+            itemSorter={null}
+            formatter={(name) => <span className="chart-key">{name}</span>}
+          />
+          {(
+            [
+              ["measured_tokens", "Measured", "var(--chart-measured)"],
+              ["estimated_tokens", "Estimated", "var(--chart-estimated)"],
+            ] as const
+          ).map(([key, name, fill]) => (
+            <Bar
+              key={key}
+              dataKey={key}
+              name={name}
+              fill={fill}
+              maxBarSize={18}
+              radius={[4, 4, 0, 0]}
+              isAnimationActive={false}
+            />
+          ))}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
 
 export default function Usage({ projects = [], providers = [] }: UsageProps) {
   const [project, setProject] = useState("");
@@ -57,10 +157,10 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
       ).sort();
 
   return (
-    <div className="stack" data-testid="usage-view">
+    <div className="stack usage-view" data-testid="usage-view">
       <QuotaPanel providers={providers} />
-      <h2>Used through Centrale</h2>
-      <div className="toolbar justify-start">
+      <div className="usage-filters">
+        <h2>Used through Centrale</h2>
         <select
           aria-label="Filter by project"
           value={project}
@@ -107,7 +207,10 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
               className="usage-kpi measured"
               data-testid="usage-measured"
             >
-              <small>Measured tokens (reported by CLI)</small>
+              <small>
+                <span className="chart-dot measured" aria-hidden="true" />
+                Measured tokens (reported by the tool)
+              </small>
               <strong>{data.measured.total_tokens.toLocaleString()}</strong>
               <p>
                 {data.measured.entries} entries ·{" "}
@@ -120,7 +223,8 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
               data-testid="usage-estimated"
             >
               <small>
-                Estimated tokens (separate, never summed with measured)
+                <span className="chart-dot estimated" aria-hidden="true" />
+                Estimated tokens (a guess, never added to measured)
               </small>
               <strong>{data.estimated.total_tokens.toLocaleString()}</strong>
               <p>
@@ -141,27 +245,13 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
               <EmptyState>No ledger entries for this filter.</EmptyState>
             ) : (
               <>
-                <ResponsiveContainer width="100%" height={260}>
-                  <BarChart data={data.by_provider}>
-                    <XAxis dataKey="provider" />
-                    <YAxis />
-                    <Tooltip />
-                    <Legend />
-                    <Bar
-                      dataKey="measured_tokens"
-                      name="Measured"
-                      fill="var(--accent)"
-                      radius={6}
-                    />
-                    <Bar
-                      dataKey="estimated_tokens"
-                      name="Estimated"
-                      fill="var(--warn-line)"
-                      radius={6}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-                <div className="usage-table-wrap">
+                <TokenChart
+                  label="Tokens by provider, measured and estimated"
+                  data={data.by_provider}
+                  x="provider"
+                  format={providerName}
+                />
+                <div className="usage-table-wrap" tabIndex={0}>
                   <table className="usage-table">
                     <thead>
                       <tr>
@@ -170,6 +260,7 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
                         <th>Measured entries</th>
                         <th>Estimated</th>
                         <th>Estimated entries</th>
+                        <th>From cache</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -180,11 +271,18 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
                           <td>{r.measured_entries}</td>
                           <td>{r.estimated_tokens.toLocaleString()}</td>
                           <td>{r.estimated_entries}</td>
+                          <td>{fromCache(r)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+                <p>
+                  <small>
+                    From cache: input a tool reused from an earlier call, which
+                    costs less than new input.
+                  </small>
+                </p>
               </>
             )}
           </article>
@@ -192,33 +290,42 @@ export default function Usage({ projects = [], providers = [] }: UsageProps) {
           {data.by_day.length > 0 && (
             <article>
               <h2>Daily usage</h2>
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={data.by_day}>
-                  <XAxis dataKey="day" />
-                  <YAxis />
-                  <Tooltip />
-                  <Legend />
-                  <Bar
-                    dataKey="measured_tokens"
-                    name="Measured"
-                    fill="var(--accent)"
-                    radius={4}
-                  />
-                  <Bar
-                    dataKey="estimated_tokens"
-                    name="Estimated"
-                    fill="var(--warn-line)"
-                    radius={4}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              <TokenChart
+                label="Tokens per day, measured and estimated"
+                data={data.by_day}
+                x="day"
+                format={dayLabel}
+              />
+              <details>
+                <summary>Show as a table</summary>
+                <div className="usage-table-wrap" tabIndex={0}>
+                  <table className="usage-table">
+                    <thead>
+                      <tr>
+                        <th>Day</th>
+                        <th>Measured</th>
+                        <th>Estimated</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.by_day.map((r) => (
+                        <tr key={r.day}>
+                          <td>{dayLabel(r.day)}</td>
+                          <td>{r.measured_tokens.toLocaleString()}</td>
+                          <td>{r.estimated_tokens.toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
             </article>
           )}
 
           {data.by_model.length > 0 && (
             <article>
               <h2>By model</h2>
-              <div className="usage-table-wrap">
+              <div className="usage-table-wrap" tabIndex={0}>
                 <table className="usage-table">
                   <thead>
                     <tr>

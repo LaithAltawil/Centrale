@@ -59,6 +59,11 @@ export default function FirstRun({
           )}
         </li>
       </ol>
+      <small className="block mt-4">
+        Centrale is independent and not affiliated with any provider. You are
+        responsible for your accounts, charges and following the provider’s
+        terms. Review all output.
+      </small>
     </article>
   );
 }

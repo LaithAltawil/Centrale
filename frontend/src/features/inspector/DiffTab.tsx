@@ -2,31 +2,9 @@ import { AlertTriangle, Copy, GitBranch } from "lucide-react";
 import type { Run, Task, VerifierResult } from "../../api/types";
 import StatusBadge from "../../ui/StatusBadge";
 import { EmptyState } from "../../ui/States";
-
-function renderUnifiedDiff(patch: string) {
-  const lines = patch.split(/\r?\n/);
-  return (
-    <pre className="diff-view" data-testid="diff-view">
-      {lines.map((line, i) => {
-        let cls = "diff-line";
-        if (line.startsWith("+++") || line.startsWith("---")) {
-          cls += " diff-meta";
-        } else if (line.startsWith("@@")) {
-          cls += " diff-hunk";
-        } else if (line.startsWith("+")) {
-          cls += " diff-add";
-        } else if (line.startsWith("-")) {
-          cls += " diff-del";
-        }
-        return (
-          <div key={i} className={cls}>
-            {line || " "}
-          </div>
-        );
-      })}
-    </pre>
-  );
-}
+import DiffView from "./DiffView";
+import FollowUp, { type Draft } from "./FollowUp";
+import PullRequest from "./PullRequest";
 
 function VerifierCard({ v }: { v: VerifierResult }) {
   return (
@@ -72,6 +50,12 @@ export default function DiffTab({
   setBranchName,
   exportBranch,
   copy,
+  canFollow,
+  draft,
+  setDraft,
+  prUrl,
+  onPullRequest,
+  onFollowUp,
 }: {
   run: Run;
   current: Task;
@@ -81,6 +65,12 @@ export default function DiffTab({
   setBranchName: (value: string) => void;
   exportBranch: (taskId: string) => Promise<void>;
   copy: (text: string, notice: string) => void;
+  canFollow: boolean;
+  draft: Draft;
+  setDraft: (next: Draft) => void;
+  prUrl?: string;
+  onPullRequest: (url: string) => void;
+  onFollowUp: () => void;
 }) {
   const secretHits = current.secret_hits ?? [];
   const verifiers = current.verifiers ?? [];
@@ -130,7 +120,27 @@ export default function DiffTab({
               <Copy /> Copy diff
             </button>
           </div>
-          {renderUnifiedDiff(diffPatch)}
+          <DiffView
+            key={current.id}
+            patch={diffPatch}
+            files={changedFiles}
+            comments={draft.comments}
+            onComments={
+              canFollow
+                ? (comments) => setDraft({ ...draft, comments })
+                : undefined
+            }
+          />
+          {canFollow && (
+            <FollowUp
+              key={"follow-" + current.id}
+              run={run}
+              current={current}
+              draft={draft}
+              setDraft={setDraft}
+              onSent={onFollowUp}
+            />
+          )}
           {run.workspace && (
             <div className="export-branch-form">
               <label className="flex-1">
@@ -151,13 +161,42 @@ export default function DiffTab({
               >
                 <GitBranch /> Export branch
               </button>
+              <PullRequest
+                key={current.id}
+                run={run}
+                current={current}
+                branchName={branchName}
+                disabled={taskBusy || busy}
+                onOpened={onPullRequest}
+              />
             </div>
+          )}
+          {prUrl && (
+            <p role="status">
+              Draft pull request opened:{" "}
+              {prUrl.startsWith("https://github.com/") ? (
+                <a href={prUrl} target="_blank" rel="noreferrer">
+                  {prUrl}
+                </a>
+              ) : (
+                <code>{prUrl}</code>
+              )}
+            </p>
           )}
         </>
       ) : (
         <EmptyState>
           <small>Nothing to export.</small>
         </EmptyState>
+      )}
+
+      {current.setup && (
+        <div>
+          <strong>Setup</strong>
+          <div className="stack mt-2">
+            <VerifierCard v={current.setup} />
+          </div>
+        </div>
       )}
 
       <div>

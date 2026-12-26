@@ -13,6 +13,7 @@ export type SessionFilter = { query: string; status: string };
 
 export default function SessionList({
   runs: all,
+  targetName,
   limit,
   busy,
   offset,
@@ -24,6 +25,7 @@ export default function SessionList({
   onDelete,
 }: {
   runs: Run[];
+  targetName: (id: string) => string;
   limit?: number;
   busy: boolean;
   offset: number;
@@ -49,10 +51,10 @@ export default function SessionList({
         (!sessionStatus || r.status === sessionStatus) &&
         (!q ||
           r.objective.toLowerCase().includes(q) ||
-          r.target.toLowerCase().includes(q) ||
+          targetName(r.target).toLowerCase().includes(q) ||
           r.id.toLowerCase().includes(q)),
     );
-  }, [runs, sessionQuery, sessionStatus]);
+  }, [runs, sessionQuery, sessionStatus, targetName]);
 
   const shown = limit ? runs.slice(0, limit) : filteredRuns;
   return (
@@ -136,7 +138,7 @@ export default function SessionList({
             <span className="truncate flex-1">{r.objective}</span>
             <StatusBadge status={r.status} />
             <small>
-              {r.target} · {stamp(r.created)}
+              {targetName(r.target)} · {stamp(r.created)}
             </small>
             <ChevronRight />
           </button>
