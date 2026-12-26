@@ -12,3 +12,12 @@ def no_real_quota_queries(monkeypatch):
 
     monkeypatch.setattr(providers, "_quotas", {})
     monkeypatch.setattr(providers, "read_quota", last_known)
+
+
+@pytest.fixture(autouse=True)
+def codex_may_edit(monkeypatch):
+    """Many tests use Codex as the writer. Windows blocks that for real runs."""
+    from app.providers import CAPABILITIES, codex
+
+    monkeypatch.setattr(codex, "EDITS", True)
+    monkeypatch.setitem(CAPABILITIES["codex"], "workspace_write", True)

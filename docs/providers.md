@@ -21,7 +21,7 @@ Then choose **Check providers**. Released versions refuse Claude subscriptions a
 | Provider | Read-only step | Editing step |
 | --- | --- | --- |
 | Claude Code | Only the Read, Glob and Grep tools exist. Project settings, hooks and MCP servers are not loaded | Adds Edit and Write. No shell |
-| Codex | Read-only sandbox, approvals set to never, shell tools off | Workspace-write sandbox |
+| Codex | Read-only sandbox, approvals set to never, shell tools off | Linux: workspace-write sandbox. Windows: off, because Codex 0.180.0's patch tool wrote outside the project in our test of 2026-12-26 |
 | Antigravity | Plan mode, with writes, commands, MCP and URLs denied | Edits allowed, commands denied |
 | OpenCode | Only the read, glob and grep tools exist. `.env` files and paths outside the project are denied | Adds edit and write. No shell |
 

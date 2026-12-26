@@ -31,6 +31,7 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 - Later steps now see the code changes of the steps before them, so a reviewer reviews the real change.
 - Released builds use API keys for Claude Code and Codex. Claude subscriptions and ChatGPT logins are not supported.
 - "Best of each" sends rejected work back to the writer once, like Standard.
+- Codex no longer edits files on Windows. Its sandbox did not keep its patch tool inside the project, so Centrale picks another tool for those steps.
 - After OpenCode is installed, Centrale says that an API key is the last step, and can open the Windows dialog for it.
 - When a tool cannot be installed, the message says why.
 - A step now learns which of your checks passed or failed in the steps before it.

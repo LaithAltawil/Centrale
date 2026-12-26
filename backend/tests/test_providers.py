@@ -1,7 +1,9 @@
 import asyncio
 import json
+import subprocess
 import sys
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -477,3 +479,28 @@ def test_a_slow_sign_in_check_is_tried_twice(monkeypatch, failures, ready):
     assert row["available"] is ready
     if not ready:
         assert "Codex took too long to answer" in row["details"]
+
+
+def test_codex_editing_is_refused_where_it_cannot_be_contained(monkeypatch, tmp_path):
+    from app.providers import codex
+
+    monkeypatch.setattr(codex, "EDITS", False)
+    run = AsyncMock()
+    monkeypatch.setattr(p, "_run", run)
+    monkeypatch.setattr(p, "_binary", lambda name: name)
+    monkeypatch.setattr(p, "_probe", AsyncMock(return_value={"available": True}))
+    with pytest.raises(p.ProviderError, match="cannot edit files on Windows") as caught:
+        asyncio.run(
+            p.execute(
+                "codex", "", "hi", tmp_path, AsyncMock(), mode="workspace-write"
+            )
+        )
+    assert caught.value.error_kind == "policy"
+    run.assert_not_awaited()
+
+
+def test_codex_editing_is_off_on_windows_only():
+    code = "import os; from app.providers import CAPABILITIES as c;"
+    code += "assert c['codex']['workspace_write'] is (os.name != 'nt')"
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, "-c", code], cwd=root, check=True)

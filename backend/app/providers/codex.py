@@ -9,6 +9,7 @@ from .base import Adapter, Command, Status, ensure_policy
 from .common import (
     _LIMIT,
     _MODEL,
+    ProviderError,
     _redact_data,
     as_argv,
     failed,
@@ -16,6 +17,11 @@ from .common import (
     redact,
     usage_fields,
 )
+
+# Tested with Codex 0.180.0 on Windows, 2026-12-26: in each of its sandboxes the
+# shell stayed inside the project, but the patch tool wrote outside it. Turn this
+# on only after repeating that test with a newer version.
+EDITS = os.name != "nt"
 
 
 def cached_models() -> list[str]:
@@ -39,7 +45,7 @@ class Codex(Adapter):
     cache_probe = True
     capabilities = dict(
         read_only=True,
-        workspace_write=True,
+        workspace_write=EDITS,
         streaming=True,
         reasoning_effort=True,
         measured_usage=True,
@@ -54,7 +60,9 @@ class Codex(Adapter):
         )
         text = out + err
         if code or "Not logged in" in text:
-            status = Status(auth_type="none", details="Sign in with codex login --with-api-key.")
+            status = Status(
+                auth_type="none", details="Sign in with codex login --with-api-key."
+            )
             return status
         if "Logged in using ChatGPT" in text:
             status = Status(auth="ChatGPT", auth_type="subscription")
@@ -74,6 +82,12 @@ class Codex(Adapter):
         return cached_models()
 
     def build_command(self, binary, model, prompt, mode, reasoning, auth_type):
+        if mode == "workspace-write" and not EDITS:
+            raise ProviderError(
+                "Codex cannot edit files on Windows yet: its patch tool can write outside"
+                " the project. Choose another tool for this step.",
+                error_kind="policy",
+            )
         disabled = (
             ("hooks", "plugins", "apps", "shell_tool", "multi_agent_v2")
             if mode == "read-only"
@@ -98,6 +112,9 @@ class Codex(Adapter):
         ]
         for feature in disabled:
             argv.extend(["--disable", feature])
+        # By default Codex may also write to the system's temporary folders.
+        for name in ("exclude_tmpdir_env_var", "exclude_slash_tmp"):
+            argv.extend(["-c", f"sandbox_workspace_write.{name}=true"])
         if model:
             argv.extend(["--model", model])
         if reasoning:
@@ -131,7 +148,9 @@ class Codex(Adapter):
                     counts = [usage.get(k) for k in ("input_tokens", "output_tokens")]
                     if all(type(n) is int and n >= 0 for n in counts):
                         tokens = sum(counts)
-                    usage_split = usage_fields(*counts, usage.get("cached_input_tokens"))
+                    usage_split = usage_fields(
+                        *counts, usage.get("cached_input_tokens")
+                    )
             elif event.get("type") == "turn.failed":
                 failed(self.name, event.get("error", stderr), code=code)
         if code or not complete or not isinstance(answer, str) or not answer.strip():
@@ -182,10 +201,7 @@ def _event(event: dict) -> dict | None:
             "tool_call",
         ):
             label = (
-                item.get("command")
-                or item.get("name")
-                or item.get("tool")
-                or item_type
+                item.get("command") or item.get("name") or item.get("tool") or item_type
             )
             return {
                 "kind": "tool_call",
