@@ -1,4 +1,5 @@
 import { confirmDialog } from "../../api/desktop";
+import type { Provider } from "../../api/types";
 import { providerName } from "./names";
 
 export const guides: Record<string, string> = {
@@ -8,6 +9,10 @@ export const guides: Record<string, string> = {
   claude: "https://code.claude.com/docs/en/setup",
   opencode: "https://opencode.ai/docs/providers",
 };
+
+/** Installed and working, but no key was found. */
+export const needsKey = (p: Provider) =>
+  p.id === "opencode" && p.installed && p.auth_type === "none";
 
 /** Asks before a tool is downloaded or its own sign-in window is opened. */
 export function confirmAction(id: string, kind: string) {

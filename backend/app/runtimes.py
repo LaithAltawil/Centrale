@@ -120,7 +120,10 @@ def _entry(name: str, root: Path) -> Path:
 def _node() -> str:
     node = shutil.which("node.exe" if os.name == "nt" else "node")
     if not node:
-        raise RuntimeError("Node.js is required for npm runtimes")
+        raise RuntimeError(
+            "Node.js was not found. Install it from https://nodejs.org/, then quit and"
+            " reopen Centrale."
+        )
     return str(Path(node).resolve())
 
 
@@ -207,6 +210,15 @@ def _unpack(stage, system, path, file):
         entry.chmod(0o700)
 
 
+def _npm_reason(errors: bytes) -> str:
+    """The first thing npm says went wrong, without its log file and advice lines."""
+    for line in errors.decode(errors="replace").splitlines():
+        text = re.sub(r"^npm (error|ERR!)\s*", "", line.strip())
+        if text != line.strip() and text and not text.startswith(("code ", "A complete log")):
+            return text[:150]
+    return ""
+
+
 async def _install_npm(name: str, stage: Path) -> None:
     node = Path(_node())
     candidates = (
@@ -255,18 +267,18 @@ async def _install_npm(name: str, stage: Path) -> None:
         cwd=stage,
         env=env,
         stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
         **options,
     )
     try:
-        code = await asyncio.wait_for(proc.wait(), timeout=600)
+        _, errors = await asyncio.wait_for(proc.communicate(), timeout=600)
     except BaseException:
         if proc.returncode is None:
             proc.kill()
             await proc.wait()
         raise
-    if code:
-        raise RuntimeError("npm runtime installation failed")
+    if proc.returncode:
+        raise RuntimeError(f"npm could not install it. {_npm_reason(errors)}".strip())
     shutil.rmtree(stage / ".npm-cache", ignore_errors=True)
     user_config.unlink()
     global_config.unlink()

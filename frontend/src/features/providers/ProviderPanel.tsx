@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import type { Provider } from "../../api/types";
 import StatusBadge from "../../ui/StatusBadge";
-import { confirmAction, guides } from "./actions";
+import { confirmAction, guides, needsKey } from "./actions";
 import { providerName } from "./names";
 import SetupHelp from "./SetupHelp";
 
@@ -65,7 +65,7 @@ export default function ProviderPanel({
                   ? "Ready"
                   : p.id === "deepcode"
                     ? "Manual only"
-                    : p.policy_blocked
+                    : p.policy_blocked || needsKey(p)
                       ? "API key needed"
                       : "Setup required"}
               </StatusBadge>

@@ -209,3 +209,18 @@ def test_uninstall_and_repair(tmp_path, monkeypatch):
     runtimes.uninstall("codex")
     assert not broken.exists()
     assert runtimes.command("codex") == []
+
+
+@pytest.mark.parametrize(
+    "errors, reason",
+    [
+        (
+            b"npm warn old\nnpm error code ENOSPC\nnpm error no space left on device\n",
+            "no space left on device",
+        ),
+        (b"npm error A complete log of this run can be found in: C:/x\n", ""),
+        (b"", ""),
+    ],
+)
+def test_npm_failures_say_why(errors, reason):
+    assert runtimes._npm_reason(errors) == reason

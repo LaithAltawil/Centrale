@@ -117,7 +117,8 @@ class OpenCode(Adapter):
             if not _providers():
                 return Status(
                     auth_type="none",
-                    details="No API key found. Set one, then restart Centrale.",
+                    details="OpenCode is installed. It needs an API key before you"
+                    " can use it.",
                 )
             code, out, _ = await call("models", "--pure")
         if code or not self.models(out):

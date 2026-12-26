@@ -14,7 +14,7 @@ Last checked: 2026-12-25. This is a careful reading of public terms, not legal a
 
 Decided 2026-12-25: released installers do not support running Claude Code on a Claude subscription or Codex on a ChatGPT login. There is no setting to turn it on. This changes only if the vendor confirms in writing that it is allowed.
 
-Developers running Centrale from source have a switch for testing on their own account. Released builds ignore it. It does not change the vendor's terms.
+Developers running Centrale from source have a switch for testing on their own account. Released builds ignore it. `scripts/build_personal.ps1` makes an installer for the developer's own computer with those logins on. It says so in the app, must not be shared, and GitHub's build stops if its marker file is present. Neither changes the vendor's terms: whoever uses them carries the risk.
 
 ## Current providers
 

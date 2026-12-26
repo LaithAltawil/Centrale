@@ -10,6 +10,12 @@ if [[ ! -x "$python" ]]; then
     exit 1
 fi
 
+# GitHub builds the published installers with this script.
+if [[ -e "$here/../backend/app/personal_build.py" ]]; then
+    echo "backend/app/personal_build.py is for personal copies only. Delete it first." >&2
+    exit 1
+fi
+
 "$python" -m PyInstaller --noconfirm --clean --log-level WARN \
     --distpath "$here/build/dist" --workpath "$here/build/work" "$here/centrale-backend.spec"
 test -x "$here/build/dist/centrale-backend/centrale-backend"

@@ -19,7 +19,7 @@ import { ErrorState } from "../../ui/States";
 import StatusBadge from "../../ui/StatusBadge";
 import { formatCommands, hasOpenQuote, parseCommands } from "../dag/commands";
 import { makeId } from "../projects/id";
-import { confirmAction, guides } from "../providers/actions";
+import { confirmAction, guides, needsKey } from "../providers/actions";
 import { providerName } from "../providers/names";
 import SetupHelp from "../providers/SetupHelp";
 import {
@@ -241,12 +241,12 @@ function Tools({
             <div className="tool-head">
               <div>
                 <b>{providerName(p.id)}</b>
-                <small>{ABOUT[p.id]}</small>
+                <small>{p.available ? p.details : ABOUT[p.id]}</small>
               </div>
               <StatusBadge status={p.available ? "available" : "setup"}>
                 {p.available
                   ? "Ready"
-                  : p.policy_blocked
+                  : p.policy_blocked || needsKey(p)
                     ? "API key needed"
                     : p.installed
                       ? "Not connected"

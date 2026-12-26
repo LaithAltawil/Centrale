@@ -4,8 +4,10 @@ import asyncio
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -15,6 +17,7 @@ from test_reliability import init_git_repo, node, run_dag, task_of
 
 from app import providers as p
 from app.engine import QuotaError
+from app.providers import common
 
 FAKE = str(Path(__file__).parent / "fake_claude.py")
 FIXTURES = Path(__file__).parent / "fixtures" / "claude"
@@ -179,7 +182,7 @@ def test_subscription_blocked_then_allowed_and_rechecked(monkeypatch, tmp_path):
     assert caught.value.error_kind == "policy"
     monkeypatch.setenv("CENTRALE_ALLOW_SUBSCRIPTION_CLI", "codex, claude")
     row = asyncio.run(p._probe("claude"))
-    assert row["available"] and "development switch" in row["details"]
+    assert row["available"] and "personal copy" in row["details"]
 
 
 @pytest.mark.parametrize(
@@ -350,7 +353,31 @@ def test_account_logins_by_build(
     if frozen:
         assert "CENTRALE" not in row["details"] and "switch" not in row["details"]
         assert "API key is needed" in row["details"]
+    if allowed:
+        assert "not confirmed" in row["details"]
     if not allowed:
         with pytest.raises(p.ProviderError) as caught:
             asyncio.run(p.execute(provider, "", "hi", tmp_path, None))
         assert caught.value.error_kind == "policy"
+
+
+def test_personal_copy_allows_only_the_accounts_built_into_it(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    module = types.ModuleType("app.personal_build")
+    module.ACCOUNTS = ("codex",)
+    monkeypatch.setitem(sys.modules, "app.personal_build", module)
+    monkeypatch.setattr("app.personal_build", module, raising=False)
+    assert common.subscription_allowed("codex")
+    assert not common.subscription_allowed("claude")
+
+
+def test_no_personal_build_is_committed():
+    root = Path(__file__).resolve().parents[2]
+    listed = subprocess.run(
+        ["git", "ls-files", "backend/app/personal_build.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert listed.stdout == ""

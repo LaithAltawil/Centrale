@@ -550,6 +550,14 @@ def create_app(path=None):
     async def inspect_folder(body: InspectBody):
         return await asyncio.to_thread(onboarding.inspect, body.workspace)
 
+    @app.post("/api/setup/environment")
+    async def environment_settings():
+        """Open the Windows dialog for variables. Centrale never sees a key in it."""
+        if os.name != "nt":
+            raise HTTPException(409, "Only Windows has this dialog")
+        await asyncio.to_thread(onboarding.open_environment_settings)
+        return {"opened": True}
+
     @app.post("/api/setup/sample")
     async def sample_project():
         folder = _resolve_db_path(path).parent / "sample-project"

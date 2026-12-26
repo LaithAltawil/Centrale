@@ -202,13 +202,26 @@ def released_build() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def personal_accounts() -> tuple[str, ...]:
+    """Account logins built into a personal copy. Published installers have none.
+
+    scripts/build_personal.ps1 writes that module. It is never committed, and the
+    build that GitHub uses stops if it exists.
+    """
+    try:
+        from .. import personal_build
+    except ImportError:
+        return ()
+    return tuple(personal_build.ACCOUNTS)
+
+
 def subscription_allowed(name: str) -> bool:
     """The one decision on account logins, used by every check.
 
-    Released builds never allow them. The variable is for running from source.
+    Published builds never allow them. The variable is for running from source.
     """
     if released_build():
-        return False
+        return name in personal_accounts()
     allowed = os.environ.get("CENTRALE_ALLOW_SUBSCRIPTION_CLI", "")
     return name in {item.strip().lower() for item in allowed.split(",")}
 

@@ -94,9 +94,9 @@ def ensure_policy(name: str, label: str, status: Status) -> Status:
     if status.auth_type == "subscription":
         if common.subscription_allowed(name):
             status.available = True
-            status.details += (
-                " Subscription sign-in is enabled by CENTRALE_ALLOW_SUBSCRIPTION_CLI, a"
-                " personal development switch pending vendor confirmation."
+            status.details = (
+                f"Uses your own {label} account. This works only in a personal copy: the"
+                " vendor has not confirmed that it is allowed."
             )
         else:
             status.available = False

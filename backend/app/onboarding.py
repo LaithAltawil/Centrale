@@ -1,7 +1,9 @@
 """Helps a new user pick a repository. Reads committed files and runs nothing."""
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 from . import workspace
@@ -144,6 +146,13 @@ def inspect(folder: str) -> dict:
         "missing": missing,
         "guide": next((g for g in workspace._GUIDES if g in files), ""),
     }
+
+
+def open_environment_settings() -> None:
+    system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    subprocess.Popen(  # noqa: S603 - fixed Windows program and arguments
+        [str(system / "rundll32.exe"), "sysdm.cpl,EditEnvironmentVariables"]
+    )
 
 
 def create_sample(folder: Path) -> dict:
