@@ -8,11 +8,13 @@ Use a repository you trust and could afford to lose. Runs use your own provider 
 
 - [ ] Install Centrale. The beta is not signed, so Windows may warn you. Compare the file's SHA-256 with the published one before you continue: `Get-FileHash <file>` on Windows, `sha256sum <file>` on Linux.
 - [ ] Open it. A window appears without an error.
-- [ ] Settings shows at least one provider as **Ready**. If not, note what it says.
+- [ ] The setup opens by itself. Follow it to the end with the **sample project**. Note any step that made you stop and think.
+- [ ] At least one AI tool shows as **Ready**. If not, note what it says.
 
 ## First run
 
-- [ ] In **Projects**, add a repository and the command that runs its tests.
+- [ ] Fix the sample's bug from the last setup step. Did the plan make sense before you started it?
+- [ ] In **Projects**, add a repository of your own and the command that runs its tests.
 - [ ] On **Home**, choose **Quick** and ask a question about the code, without allowing edits.
 - [ ] Choose **Standard**, allow edits and ask for a small change. Read the plan before you start it.
 - [ ] Check the changes, then export them to a new branch. Your own branch and files are unchanged.

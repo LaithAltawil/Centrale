@@ -134,6 +134,8 @@ There is no published installer yet. Releases will include a Windows installer (
 
 You need **Git** and **at least one provider** below. The app brings its own Python. Node.js is needed only if Centrale installs Codex, OpenCode or Deep Code for you. See [installation](docs/installation.md).
 
+The first time it opens, Centrale guides you through connecting a tool, choosing a project and preparing a first run. A small sample project is included, so you can try it without touching your own code.
+
 ## From a terminal
 
 ```bash

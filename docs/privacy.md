@@ -30,6 +30,7 @@ Suspected secrets are redacted from tool output and error messages, and block an
 | Logs (errors and status, without the access token) | `logs` in the same folder, 1 MiB per file with three older files |
 | Tools you asked Centrale to install | `runtimes` in the same folder |
 | Theme, whether to look for new versions, and the issue a run started from | The app window's browser storage |
+| The sample project, if you ask for it | `sample-project` in the same folder as the database |
 | Temporary copies of your repository | The system temporary folder, removed after use |
 | Exported branches and `.centrale` workflow files | Your repository, only when you ask |
 

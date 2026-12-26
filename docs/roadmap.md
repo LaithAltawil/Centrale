@@ -26,7 +26,7 @@ Many tools run agents in parallel. Good habits are usually given to agents as in
 | Warn when exporting a step whose checks failed | The export only looks for a change, not for a passed check | The dialog names the failed check and needs a second confirmation |
 | Clear message when a check's program is missing | On Windows, `python` can be a Microsoft Store placeholder that fails with a confusing message | The placeholder is skipped, or the message says what to install |
 | Finish the design of the workflow builder, editors and usage charts | They have the new colours but the old layout | Checked on screen in light and dark, at 1280 and 700 pixels |
-| Show the disclaimer during setup | It is only at the bottom of the Providers page | It appears in the first-run guide |
+| Show the disclaimer during setup | It is only at the bottom of the Providers page | It appears in the guided setup. Done |
 | Test the installers on clean computers | They build, but nobody has installed one | Install, run, upgrade and uninstall pass on Windows 11 and Ubuntu |
 
 ## Catch up: level with similar tools

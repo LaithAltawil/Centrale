@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import { confirmDialog } from "../../api/desktop";
 import type { Entry, WorkflowFile } from "../../api/types";
 import { ErrorState } from "../../ui/States";
-import { formatCommands } from "../dag/DagEditor";
+import { formatCommands } from "../dag/commands";
 
 const commandsOf = (file: WorkflowFile) => [
   ...new Set(

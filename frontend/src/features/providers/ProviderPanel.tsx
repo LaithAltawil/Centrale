@@ -7,18 +7,12 @@ import {
   Terminal,
   CheckCircle2,
 } from "lucide-react";
-import { confirmDialog } from "../../api/desktop";
 import type { Provider } from "../../api/types";
 import StatusBadge from "../../ui/StatusBadge";
+import { confirmAction, guides } from "./actions";
 import { providerName } from "./names";
+import SetupHelp from "./SetupHelp";
 
-const sources: Record<string, string> = {
-  codex: "https://developers.openai.com/codex/cli/",
-  agy: "https://antigravity.google/docs/cli/getting-started/",
-  deepcode: "https://www.deepcodeplus.com/docs/getting-started",
-  claude: "https://code.claude.com/docs/en/setup",
-  opencode: "https://opencode.ai/docs/providers",
-};
 export default function ProviderPanel({
   providers,
   busy,
@@ -30,15 +24,7 @@ export default function ProviderPanel({
 }) {
   const [active, setActive] = useState("");
   async function action(id: string, kind: string) {
-    const message =
-      kind === "install"
-        ? "Download the official " +
-          providerName(id) +
-          " CLI into Centrale’s local app folder? This can use several hundred MB. Your global installation stays unchanged."
-        : "Open the official " +
-          providerName(id) +
-          " terminal? Enter credentials only in the provider’s own interface. Check providers after you finish.";
-    if (!(await confirmDialog(message, providerName(id)))) return;
+    if (!(await confirmAction(id, kind))) return;
     setActive(id);
     try {
       await post("providers/" + id + "/" + kind, { approved: true });
@@ -86,45 +72,7 @@ export default function ProviderPanel({
               {p.available && <small>{p.auth}</small>}
             </div>
             <p>{p.details}</p>
-            {p.id === "claude" && !p.available && (
-              <details data-testid="claude-setup">
-                <summary>How to set up Claude Code</summary>
-                <ol className="setup-steps">
-                  {!p.installed && (
-                    <li>Install Claude Code using the guide below.</li>
-                  )}
-                  <li>
-                    Create an API key in the Claude Console. API use is billed
-                    separately from Claude subscriptions.
-                  </li>
-                  <li>
-                    Save it as an environment variable named{" "}
-                    <code>ANTHROPIC_API_KEY</code>, then restart Centrale.
-                  </li>
-                </ol>
-              </details>
-            )}
-            {p.id === "opencode" && !p.available && (
-              <details data-testid="opencode-setup">
-                <summary>How to set up OpenCode</summary>
-                <ol className="setup-steps">
-                  <li>
-                    Create an API key with Anthropic, OpenAI, Google, DeepSeek
-                    or OpenRouter.
-                  </li>
-                  <li>
-                    Save it as an environment variable:{" "}
-                    <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>,{" "}
-                    <code>GEMINI_API_KEY</code>, <code>DEEPSEEK_API_KEY</code>{" "}
-                    or <code>OPENROUTER_API_KEY</code>. Then restart Centrale.
-                  </li>
-                </ol>
-                <p>
-                  Logins and settings saved in OpenCode are not used here, and
-                  neither are its free models.
-                </p>
-              </details>
-            )}
+            <SetupHelp provider={p} />
             {p.capabilities && (
               <div
                 className="flex gap-1.5 flex-wrap"
@@ -184,7 +132,7 @@ export default function ProviderPanel({
                 </button>
               )}
               <a
-                href={sources[p.id]}
+                href={guides[p.id]}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 ml-auto text-sm underline"

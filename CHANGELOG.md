@@ -19,6 +19,9 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 - Command line: start and inspect runs from a terminal or CI.
 - Remaining allowance for the tools that report it, and token usage charts.
 - Linux packages (`.deb` and AppImage) next to the Windows installer.
+- A guided setup the first time Centrale opens: connect tools, choose a project, pick who is best at what and prepare a first run. It suggests test commands from the project's own files.
+- A sample project with one bug on purpose, for trying Centrale without touching your own code.
+- A Guide page with a checklist, ready-made starting points and a short word list.
 - Look for a new version from Settings, or each time Centrale opens if you turn that on. It only links to the release.
 - Logs, with "Open logs folder" in the tray menu.
 

@@ -1,5 +1,6 @@
 import {
   Blocks,
+  BookOpen,
   Compass,
   Folder,
   GitFork,
@@ -22,7 +23,8 @@ export type Page =
   | "knowledge"
   | "models"
   | "providers"
-  | "usage";
+  | "usage"
+  | "guide";
 
 export const labels: Record<Page, string> = {
   command: "Home",
@@ -38,6 +40,7 @@ export const labels: Record<Page, string> = {
   models: "Models",
   providers: "Providers",
   usage: "Usage",
+  guide: "Guide",
 };
 
 /** Sidebar sections. A section with several pages shows them as sub-navigation. */
@@ -53,6 +56,7 @@ export const sections: { label: string; icon: LucideIcon; pages: Page[] }[] = [
     pages: ["teams", "agents", "roles", "skills", "knowledge", "models"],
   },
   { label: "Settings", icon: Settings, pages: ["providers", "usage"] },
+  { label: "Guide", icon: BookOpen, pages: ["guide"] },
 ];
 
 export const sectionOf = (page: Page) =>

@@ -21,6 +21,7 @@ from . import (
     git_graph,
     github,
     instance,
+    onboarding,
     providers,
     registry,
     runtimes,
@@ -103,6 +104,11 @@ class PullRequestBody(ExportBranchBody):
     title: str = Field(max_length=1000)
     body: str = ""
     issue: StrictInt | None = None
+
+
+class InspectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace: str = Field(max_length=1000)
 
 
 class WorkflowImportBody(BaseModel):
@@ -539,6 +545,20 @@ def create_app(path=None):
         if not project.get("workspace"):
             raise HTTPException(409, "This project has no repository folder")
         return Path(project["workspace"])
+
+    @app.post("/api/setup/inspect")
+    async def inspect_folder(body: InspectBody):
+        return await asyncio.to_thread(onboarding.inspect, body.workspace)
+
+    @app.post("/api/setup/sample")
+    async def sample_project():
+        folder = _resolve_db_path(path).parent / "sample-project"
+        made = await asyncio.to_thread(onboarding.create_sample, folder)
+        key = made["id"]
+        if not db.get("projects", key):
+            db.edit("projects", key, registry.clean("projects", key, made))
+            notify()
+        return db.get("projects", key)
 
     @app.get("/api/projects/{key}/issues")
     async def project_issues(key: str):

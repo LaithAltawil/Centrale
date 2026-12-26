@@ -4,8 +4,8 @@ import { confirmDialog } from "../../api/desktop";
 import type { AppState, Issue } from "../../api/types";
 import type { Page } from "../../app/pages";
 import { providerName } from "../providers/names";
+import Checklist from "../setup/Checklist";
 import Composer from "./Composer";
-import FirstRun from "./FirstRun";
 import IssuePicker from "./IssuePicker";
 import { issueObjective } from "./issue";
 import type { Composer as Draft } from "./useComposer";
@@ -87,17 +87,7 @@ export default function Home({
   return (
     <>
       <h1>What should we work on?</h1>
-      {!state.runs.length && (
-        <FirstRun
-          state={state}
-          navigate={navigate}
-          startSample={
-            starters.length
-              ? () => applyStarter(starters[0][0], starters[0][2])
-              : undefined
-          }
-        />
-      )}
+      <Checklist state={state} navigate={navigate} compact />
       <div className="project-bar">
         <Folder />
         <select

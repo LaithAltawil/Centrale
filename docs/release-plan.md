@@ -25,7 +25,7 @@ Each release is a tag on `main`, built by GitHub, and stays a draft until the ow
 | Repository page, issues, draft pull requests | Tried on a private test repository on real GitHub. Done on 2026-12-26: an issue became a draft pull request |
 | Workflow files and command line | A shared workflow runs from a terminal and appears in the app |
 | Warnings before quitting and before exporting failed work | Seen on screen in the installed app |
-| First-run guide | A new user finishes a run without help |
+| Guided setup, sample project and Guide page | A new user finishes a run without help. Built on 2026-12-26, waiting for testers |
 
 ## Gate 2: it is safe
 

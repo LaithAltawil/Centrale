@@ -826,28 +826,6 @@ aside .sidebar-foot button {
 .composer .toolbar select {
   max-width: 260px;
 }
-.first-run ol {
-  counter-reset: step;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 24px;
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.first-run li {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-.first-run li p {
-  margin: 0 0 6px;
-  font-size: 14px;
-}
-.first-run .done {
-  color: var(--ok);
-}
 .provider-line {
   display: flex;
   flex-wrap: wrap;

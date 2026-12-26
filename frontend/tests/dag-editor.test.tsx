@@ -1,13 +1,8 @@
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import DagEditor, {
-  detectCycle,
-  formatCommands,
-  parseCommands,
-  splitCommandLine,
-  validateDagNodes,
-} from "../src/features/dag/DagEditor";
+import DagEditor, { detectCycle, validateDagNodes } from "../src/features/dag/DagEditor";
+import { formatCommands, parseCommands, splitCommandLine } from "../src/features/dag/commands";
 import { layoutLineMap, trackPath } from "../src/features/dag/lineMap";
 import type { DagNode, Entry } from "../src/api/types";
 

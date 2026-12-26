@@ -13,6 +13,8 @@ import { defaults } from "../features/library/defaults";
 import type { StrengthDrafts } from "../features/strengths/Strengths";
 import ProviderPanel from "../features/providers/ProviderPanel";
 import { UpdateNotice, UpdateSettings } from "../features/updates/Updates";
+import type { Start } from "../features/setup/start";
+import { remember, remembered } from "../features/setup/storage";
 import SessionList from "../features/sessions/SessionList";
 import ErrorBoundary from "./ErrorBoundary";
 import Navigation, { SubNavigation } from "./Navigation";
@@ -24,6 +26,8 @@ const Inspector = lazy(() => import("../features/inspector/Inspector"));
 const Projects = lazy(() => import("../features/projects/Projects"));
 const Usage = lazy(() => import("../features/usage/Usage"));
 const Repository = lazy(() => import("../features/repository/Repository"));
+const Setup = lazy(() => import("../features/setup/Setup"));
+const Guide = lazy(() => import("../features/setup/Guide"));
 const Strengths = lazy(() => import("../features/strengths/Strengths"));
 
 export default function App() {
@@ -36,6 +40,12 @@ export default function App() {
   const [page, go] = useState<Page>("command");
   const [error, fail] = useState("");
   const [busy, pending] = useState(false);
+  // Decided once, so that adding a project during setup does not end it.
+  const [setup, setSetup] = useState<boolean>();
+  if (state && setup === undefined)
+    setSetup(
+      !state.runs.length && !state.projects.length && !remembered("setup-done"),
+    );
   const [filter, setFilter] = useState({ query: "", status: "" });
 
   function navigate(p: Page, runId = "") {
@@ -76,6 +86,32 @@ export default function App() {
     if (!(await loadProject(projectId))) return;
     draft.write(issueObjective(issue));
     draft.setIssue({ number: issue.number, url: issue.url });
+  }
+
+  /** Prepares a run on Home. The user still reviews the plan and starts it. */
+  async function begin(start: Start) {
+    if (
+      draft.objective.trim() &&
+      !(await confirmDialog("Replace your current draft?", "New run"))
+    )
+      return;
+    const key =
+      start.project ??
+      (draft.project ||
+        (state?.projects.length === 1 ? state.projects[0].id : ""));
+    if (key && !(await loadProject(key))) return;
+    draft.chooseSize(start.size);
+    draft.write(start.objective);
+    draft.setAllowWrite(!!start.write);
+    navigate("command");
+  }
+
+  function finishSetup(start?: Start) {
+    remember("setup-done");
+    setSetup(false);
+    fail("");
+    if (start) void begin(start);
+    else navigate("guide");
   }
 
   async function post(url: string, body?: unknown) {
@@ -165,6 +201,20 @@ export default function App() {
       onDelete={deleteRun}
     />
   );
+
+  if (state && setup)
+    return (
+      <Suspense fallback={null}>
+        <Setup
+          state={state}
+          busy={busy}
+          error={offline || error}
+          post={post}
+          reload={reload}
+          onDone={finishSetup}
+        />
+      </Suspense>
+    );
 
   return (
     <>
@@ -258,6 +308,19 @@ export default function App() {
                   ) : (
                     sessions()
                   ))}
+                {page === "guide" && (
+                  <Suspense fallback="Loading…">
+                    <Guide
+                      state={state}
+                      navigate={navigate}
+                      begin={(start) => void begin(start)}
+                      openSetup={() => {
+                        fail("");
+                        setSetup(true);
+                      }}
+                    />
+                  </Suspense>
+                )}
                 {page === "usage" && (
                   <Suspense fallback="Loading…">
                     <Usage
