@@ -4,7 +4,7 @@ Centrale can be installed as a native desktop app (Windows x64 or Linux x64) or 
 
 ## Desktop app
 
-Download from the Centrale release page and verify the file against `SHA256SUMS`.
+Download from the [Centrale release page](https://github.com/LaithAltawil/Centrale/releases) and verify the file against `SHA256SUMS`.
 
 **Requirements:** Git and at least one supported provider CLI, installed and signed in (see
 [providers.md](providers.md)). Python and Node.js are bundled or not needed.

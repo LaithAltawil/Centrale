@@ -25,7 +25,7 @@ Centrale is a free desktop app for Windows and Linux. You say which AI model you
 
 It works with Claude Code, OpenAI Codex, Google Antigravity and OpenCode, on your computer and your Git repositories.
 
-> **Status:** in development. No installer has been published yet, but you can [run it from source](docs/installation.md#developer-setup).
+> **Status:** public beta. [Download 0.9.0](https://github.com/LaithAltawil/Centrale/releases) or [run it from source](docs/installation.md#developer-setup).
 
 ![Demo: an objective goes to three models, the reviewer asks for a missing test, the writer adds it, and the change is ready to review](docs/screenshots/demo.gif)
 
@@ -130,7 +130,7 @@ The history works without GitHub. Issues and pull requests use GitHub's own `gh`
 
 ## Install
 
-There is no published installer yet. Releases will include a Windows installer (`.exe`) and Linux packages (`.deb` and AppImage), all 64-bit.
+Download the beta from [Releases](https://github.com/LaithAltawil/Centrale/releases): a Windows installer (`.exe`) or a Linux package (`.deb` or AppImage), all 64-bit. The Windows installer is not signed yet, so Windows may warn you. `SHA256SUMS` lets you check that your download is the file GitHub built.
 
 You need **Git** and **at least one provider** below. The app brings its own Python. Node.js is needed only if Centrale installs Codex, OpenCode or Deep Code for you. See [installation](docs/installation.md).
 
@@ -149,7 +149,7 @@ It uses the same engine, limits and database as the app. See [command line](docs
 | Provider | Connect with | Read | Edit | Notes |
 | --- | --- | --- | --- | --- |
 | **Claude Code** | Anthropic API key, or a supported cloud provider | Yes | Yes | Uses your own installation |
-| **OpenAI Codex** | OpenAI API key | Yes | Yes | Centrale can install it |
+| **OpenAI Codex** | OpenAI API key | Yes | Linux only | Centrale can install it |
 | **Google Antigravity** | Google account or API key | Yes | Yes | Centrale can install it |
 | **OpenCode** | Your API key for Anthropic, OpenAI, Google, DeepSeek or OpenRouter | Yes | Yes | Centrale can install it |
 | **Deep Code** | Its own setup | No | No | Opens in a terminal only |
