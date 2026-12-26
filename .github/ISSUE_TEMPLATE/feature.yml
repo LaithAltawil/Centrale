@@ -1,0 +1,20 @@
+name: Feature
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste API keys, tokens or private code.** The [roadmap](https://github.com/LaithAltawil/Centrale/blob/dev/docs/roadmap.md) shows what is already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+    validations:
+      required: true

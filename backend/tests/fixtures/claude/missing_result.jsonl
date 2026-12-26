@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","cwd":"/w","session_id":"s","tools":["Glob","Grep","Read"],"mcp_servers":[],"model":"claude-haiku-4-5","permissionMode":"dontAsk","apiKeySource":"ANTHROPIC_API_KEY"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Half an answer"}]}}

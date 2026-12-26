@@ -498,6 +498,98 @@ ROLE_SKILLS = {
 }
 
 
+ROLE_JOBS = {
+    "orchestrator": "plan",
+    "project-manager": "plan",
+    "software-architect": "plan",
+    "release-manager": "plan",
+    "api-designer": "plan",
+    "product-analyst": "plan",
+    "requirements-analyst": "plan",
+    "migration-engineer": "plan",
+    "developer": "code",
+    "backend-developer": "code",
+    "frontend-developer": "code",
+    "devops-engineer": "code",
+    "performance-engineer": "code",
+    "observability-engineer": "code",
+    "integration-engineer": "code",
+    "build-engineer": "code",
+    "configuration-engineer": "code",
+    "machine-learning-engineer": "data",
+    "data-scientist": "data",
+    "database-engineer": "data",
+    "data-engineer": "data",
+    "evaluation-engineer": "data",
+    "researcher": "research",
+    "repository-analyst": "research",
+    "ux-researcher": "research",
+    "incident-analyst": "research",
+    "research-editor": "research",
+    "security-reviewer": "security",
+    "dependency-auditor": "security",
+    "privacy-reviewer": "security",
+    "threat-modeler": "security",
+    "code-reviewer": "review",
+    "test-engineer": "test",
+    "test-automation-engineer": "test",
+    "technical-writer": "docs",
+    "documentation-editor": "docs",
+    "accessibility-specialist": "design",
+    "interaction-designer": "design",
+}
+
+# Starting order per job: name, model ids, and an honest reason shown to users.
+STRENGTH_ROWS = {
+    "research": (
+        "Research",
+        ["agy", "claude", "luna", "opencode"],
+        "An opinion, not a test result: public tests show no clear winner for web research. Checked December 2026.",
+    ),
+    "plan": (
+        "Planning",
+        ["luna", "claude", "agy", "opencode"],
+        "No good public comparison found. This order is arbitrary. Checked December 2026.",
+    ),
+    "code": (
+        "Code",
+        ["luna", "claude", "agy", "opencode"],
+        "Public coding tests put GPT and Claude close together, with Gemini behind. Checked December 2026.",
+    ),
+    "test": (
+        "Testing",
+        ["claude", "agy", "luna", "opencode"],
+        "Public tests put Claude and Gemini level for writing tests. Checked December 2026.",
+    ),
+    "review": (
+        "Review",
+        ["claude", "luna", "agy", "opencode"],
+        "Weak evidence: one study, and Gemini was not in it. Checked December 2026.",
+    ),
+    "docs": (
+        "Writing",
+        ["agy", "claude", "luna", "opencode"],
+        "No good public comparison found. This order is arbitrary. Checked December 2026.",
+    ),
+    "design": (
+        "Design",
+        ["luna", "claude", "agy", "opencode"],
+        "Public votes on web pages favour GPT, then Claude. Checked December 2026.",
+    ),
+    "security": (
+        "Security",
+        ["claude", "luna", "agy", "opencode"],
+        "Weak evidence: one study with older models. Checked December 2026.",
+    ),
+    "data": (
+        "Data",
+        ["luna", "agy", "claude", "opencode"],
+        "Public tests show no clear winner. This order is arbitrary. Checked December 2026.",
+    ),
+}
+JOBS = tuple(STRENGTH_ROWS)
+
+
 def role_templates():
     for row in ROLE_ROWS:
         (
@@ -518,6 +610,7 @@ def role_templates():
             key,
             dict(
                 name=name,
+                job=ROLE_JOBS[key],
                 department=department,
                 description=description,
                 instructions=instructions,

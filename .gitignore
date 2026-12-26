@@ -5,6 +5,12 @@ __pycache__/
 .ruff_cache/
 node_modules/
 dist/
+coverage/
 .env*
 .centrale/
 *.db*
+desktop/build/
+backend/app/personal_build.py
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/*
+!desktop/src-tauri/binaries/.gitkeep

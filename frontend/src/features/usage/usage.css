@@ -1,0 +1,75 @@
+/* Chart pair checked for colour-blind separation and contrast on each surface. */
+.usage-view {
+  --chart-measured: #1b8a6f;
+  --chart-estimated: #b5670a;
+}
+:root[data-theme="dark"] .usage-view {
+  --chart-measured: #2f9e7e;
+  --chart-estimated: #c98f06;
+}
+.usage-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.usage-filters h2 {
+  margin: 0 auto 0 0;
+}
+.usage-view .usage-kpi strong {
+  color: var(--ink);
+}
+.chart-dot,
+.chart-tip i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+.chart-dot.measured {
+  background: var(--chart-measured);
+}
+.chart-dot.estimated {
+  background: var(--chart-estimated);
+}
+.chart-key {
+  color: var(--ink);
+  font-size: 13px;
+}
+.chart-tip {
+  display: grid;
+  gap: 3px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 4px 14px #0003;
+}
+.chart-tip div {
+  display: flex;
+  align-items: center;
+}
+.chart-tip b {
+  margin-left: auto;
+  padding-left: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.usage-view .usage-table td {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 700px) {
+  .usage-filters h2 {
+    width: 100%;
+  }
+  .usage-filters select {
+    flex: 1 1 140px;
+  }
+  .usage-view .usage-table th,
+  .usage-view .usage-table td {
+    padding-inline: 5px;
+  }
+}

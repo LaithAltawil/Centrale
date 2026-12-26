@@ -1,0 +1,115 @@
+/* Project drawer additions: setup, checks and workflow files. */
+.drawer.project-drawer {
+  padding-block: 0;
+}
+.project-drawer .project-drawer-header,
+.project-drawer .project-drawer-foot {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+  margin-inline: -26px;
+  padding: 16px 26px;
+}
+.project-drawer .project-drawer-header {
+  top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.project-drawer .project-drawer-header h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.project-drawer .project-drawer-foot {
+  bottom: 0;
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+}
+.project-drawer h3.project-section-heading {
+  margin: 0;
+}
+.project-help {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.project-drawer .mono {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.split-preview {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.split-preview li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.split-preview code,
+.workflow-file code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.split-bad {
+  color: var(--bad);
+  font-size: 13px;
+}
+.workflow-files {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.workflow-files p {
+  margin: 0;
+  font-size: 13px;
+}
+.workflow-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.workflow-head {
+  display: flex;
+  align-self: stretch;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.workflow-head > div {
+  min-width: 0;
+}
+.workflow-head small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.workflow-file ol {
+  margin: 0;
+  padding-left: 18px;
+  list-style: decimal;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.workflow-file code {
+  display: table;
+  margin-top: 4px;
+}
+.workflow-actions {
+  justify-content: flex-start;
+}
+.project-card-head h2 {
+  flex: 1;
+  min-width: 0;
+}

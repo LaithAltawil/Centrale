@@ -1,0 +1,156 @@
+name: Release
+# Tag pushes and manual runs only: signing secrets are never reachable from pull requests.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check that the tag and every app version agree
+        run: |
+          app="$(jq -r .version desktop/src-tauri/tauri.conf.json)"
+          crate="$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/src-tauri/Cargo.toml | head -n1)"
+          backend="$(sed -n 's/^_VERSION = "\(.*\)"/\1/p' backend/app/main.py)"
+          frontend="$(jq -r .version frontend/package.json)"
+          echo "app=$app crate=$crate backend=$backend frontend=$frontend ref=$GITHUB_REF_NAME"
+          for other in "$crate" "$backend" "$frontend"; do
+            [[ "$other" == "$app" ]] || { echo "::error::Version mismatch: $other != $app"; exit 1; }
+          done
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$app" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match app version $app"; exit 1
+          fi
+
+  build:
+    needs: [test, version]
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            bundles: nsis
+          - os: ubuntu-22.04
+            name: linux
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12.10'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.14.0'
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: '1.100.1'
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
+      - name: Install backend runtime and PyInstaller
+        run: python -m pip install -r backend/requirements-runtime.txt -r desktop/requirements-build.txt
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Build backend folder (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CENTRALE_PYTHON = (Get-Command python).Source
+          ./desktop/build-sidecar.ps1
+      - name: Build backend folder (Linux)
+        if: runner.os == 'Linux'
+        run: CENTRALE_PYTHON="$(command -v python)" bash desktop/build-sidecar.sh
+      - name: Smoke test the packaged backend
+        run: python desktop/smoke_sidecar.py
+      - name: Prepare Windows signing (skipped without secrets)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          '{}' | Set-Content -Path "$env:RUNNER_TEMP\signing.json" -Encoding ascii
+          if (-not $env:CERTIFICATE -or -not $env:CERTIFICATE_PASSWORD) {
+              Write-Output '::warning::No signing certificate; the installer will be unsigned.'
+              return
+          }
+          $pfx = "$env:RUNNER_TEMP\codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE))
+          $password = ConvertTo-SecureString $env:CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item -LiteralPath $pfx
+          $timestamp = 'http://timestamp.digicert.com'
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /sha1 $cert.Thumbprint /fd sha256 /tr $timestamp /td sha256 `
+              desktop\src-tauri\binaries\centrale-backend\centrale-backend.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Signing the backend failed.' }
+          @{ bundle = @{ windows = @{
+              certificateThumbprint = $cert.Thumbprint
+              digestAlgorithm = 'sha256'
+              timestampUrl = $timestamp
+              tsp = $true
+          } } } | ConvertTo-Json -Depth 4 | Set-Content -Path "$env:RUNNER_TEMP\signing.json" -Encoding ascii
+      - name: Build installers
+        shell: bash
+        working-directory: desktop/src-tauri
+        env:
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          args=(build --bundles '${{ matrix.bundles }}')
+          if [[ "$RUNNER_OS" == Windows ]]; then args+=(--config "$(cygpath -m "$RUNNER_TEMP")/signing.json"); fi
+          npx --yes @tauri-apps/cli@2.13.1 "${args[@]}"
+      # The files published below are these, not the ones `test` built, so test them too.
+      - name: Installer test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./desktop/test_install.ps1
+      - name: Installer test (Linux)
+        if: runner.os == 'Linux'
+        run: bash desktop/test_install.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: centrale-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: artifacts
+      - name: Create checksums and a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir release
+          find artifacts -type f -exec cp {} release/ \;
+          (cd release && sha256sum -- * > ../SHA256SUMS && mv ../SHA256SUMS .)
+          flags=(--draft --verify-tag --generate-notes --title "Centrale $GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" release/* "${flags[@]}"

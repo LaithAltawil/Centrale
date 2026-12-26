@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","cwd":"/w","session_id":"s","tools":["Glob","Grep","Read"],"mcp_servers":[],"model":"claude-haiku-4-5","permissionMode":"dontAsk","apiKeySource":"ANTHROPIC_API_KEY"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Failed to authenticate. API Error: 401"}]},"error":"authentication_failed"}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":401,"result":"Failed to authenticate. API Error: 401 invalid x-api-key","modelUsage":{}}

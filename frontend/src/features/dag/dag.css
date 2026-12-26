@@ -1,0 +1,181 @@
+.dag-editor {
+  background: none;
+  border: 0;
+  padding: 0;
+  gap: 14px;
+}
+.dag-head,
+.dag-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.dag-head small {
+  margin-left: 10px;
+}
+.dag-editor p {
+  margin: 0;
+  font-size: 14px;
+}
+.dag-steps,
+.dag-problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dag-warnings {
+  font-size: 14px;
+}
+.dag-warnings > div {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.dag-warnings svg {
+  margin-top: 2px;
+}
+.dag-consent {
+  align-items: flex-start;
+}
+.dag-consent input {
+  margin-top: 4px;
+}
+.dag-step {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding-bottom: 14px;
+}
+.dag-step:last-child {
+  padding-bottom: 0;
+}
+.dag-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 46px;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+.dag-number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 14px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.dag-card {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+.dag-card.invalid {
+  border-color: var(--bad);
+}
+.dag-card [aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.dag-card-head strong {
+  display: block;
+  font-size: 16px;
+}
+.dag-card-head button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.dag-problems {
+  color: var(--bad);
+  font-size: 13px;
+  font-weight: 550;
+}
+.dag-grid {
+  align-items: end;
+}
+.dag-card textarea {
+  resize: vertical;
+}
+.dag-deps {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.dag-deps > span {
+  font-weight: 550;
+  margin-right: 4px;
+}
+.dag-deps label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+.dag-deps label:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.dag-deps label:has(input:disabled) {
+  opacity: 0.55;
+}
+.dag-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dag-card summary {
+  padding: 4px 0;
+  border: 0;
+  font-size: 14px;
+  color: var(--accent);
+}
+.dag-add-more {
+  align-self: flex-start;
+  margin-left: 40px;
+}
+/* The editor sits inside the composer, which strips borders from fields. */
+.composer .dag-editor textarea,
+.composer .dag-editor input:not([type="checkbox"]) {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 9px 13px;
+  min-height: 0;
+  font-size: 15px;
+}
+.composer .dag-editor [aria-invalid="true"] {
+  border-color: var(--bad);
+}
+@media (max-width: 700px) {
+  .dag-number,
+  .dag-step::before {
+    display: none;
+  }
+  .dag-card {
+    padding: 12px;
+  }
+  .dag-add-more {
+    margin-left: 0;
+  }
+}

@@ -1,11 +1,11 @@
-from app.catalog import ORIGINAL_ROLES, ROLE_ROWS
+from app.catalog import JOBS, ORIGINAL_ROLES, ROLE_ROWS
 from app.registry import clean, plan, seeds, upgrade_role
 
 
 def catalog_db():
     db = {
         kind: {}
-        for kind in ("models", "roles", "agents", "teams", "skills", "knowledge")
+        for kind in ("models", "roles", "agents", "teams", "skills", "knowledge", "strengths")
     }
     for kind, key, data in seeds():
         db[kind][key] = clean(kind, key, data) | {"version": 1}
@@ -30,7 +30,8 @@ def test_catalog_profiles_and_presets_are_complete():
         ):
             assert role[field], (key, field)
         assert role["skills"]
-        assert db["agents"]["agent-" + key]["model"] == "luna"
+        assert db["agents"]["agent-" + key]["model"] == "auto"
+        assert role["job"] in JOBS
     for team in db["teams"].values():
         for key in team["members"] + [team["reviewer"]]:
             assert key in db["agents"]
@@ -45,7 +46,7 @@ def test_role_fields_reach_prompt():
         knowledge = ()
 
     db = catalog_db()
-    tasks, _ = plan(db, Request())
+    tasks, _, _ = plan(db, Request())
     for field in (
         "department",
         "description",

@@ -1,0 +1,39 @@
+name: Bug
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste API keys, tokens or private code.** Check logs and screenshots before you attach them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Centrale version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, Linux (.deb), Linux (AppImage), From source]
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and its version
+      placeholder: "Claude Code 2.1.358"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Tray menu, "Open logs folder". Remove anything private first.
+      render: text
