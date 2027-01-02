@@ -49,6 +49,45 @@ function bestOfEach(
   return steps;
 }
 
+/** Enabled, and inside the project's agent and role lists. */
+export function agentAllowedIn(
+  state: AppState | undefined,
+  project: Entry | undefined,
+  agentId: string,
+) {
+  const agent = state?.agents.find((a) => a.id === agentId);
+  if (!agent?.enabled) return false;
+  if (!project) return true;
+  const ids = project.agents as string[],
+    roles = project.roles as string[];
+  return (
+    (!ids.length || ids.includes(agentId)) &&
+    (!roles.length || roles.includes(String(agent.role)))
+  );
+}
+
+/** The coding tool an agent runs on, including the one "auto" would pick. */
+export function providerOfAgent(
+  state: AppState | undefined,
+  agentId: string,
+  write = false,
+) {
+  const agent = state?.agents.find((a) => a.id === agentId);
+  const model =
+    state && agent?.model === "auto"
+      ? resolveAuto(state, jobOf(state, agent), write).model
+      : state?.models.find((m) => m.id === agent?.model);
+  return String(model?.provider ?? "");
+}
+
+/** Ranks agents for the default choice of who does the work. */
+export const writerScore = (a: Entry) =>
+  a.id === "agent-developer" || a.role === "developer"
+    ? 2
+    : /review|orchestrat|manager/.test(`${a.id} ${String(a.role)}`)
+      ? 0
+      : 1;
+
 /** The draft lives above the page so it survives navigation. */
 export function useComposer(state: AppState | undefined) {
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -76,17 +115,8 @@ export function useComposer(state: AppState | undefined) {
   const [issue, setIssue] = useState<LinkedIssue | null>(null);
 
   const currentProject = state?.projects.find((x) => x.id === project);
-  function agentAllowed(agentId: string) {
-    const agent = state?.agents.find((a) => a.id === agentId);
-    if (!agent?.enabled) return false;
-    if (!currentProject) return true;
-    const ids = currentProject.agents as string[],
-      roles = currentProject.roles as string[];
-    return (
-      (!ids.length || ids.includes(agentId)) &&
-      (!roles.length || roles.includes(String(agent.role)))
-    );
-  }
+  const agentAllowed = (agentId: string) =>
+    agentAllowedIn(state, currentProject, agentId);
   function allowed(item: Entry) {
     if (!item.enabled) return false;
     if (!Array.isArray(item.members)) return agentAllowed(item.id);
@@ -105,12 +135,7 @@ export function useComposer(state: AppState | undefined) {
       ? resolveAuto(state, jobOf(state, agent), write)
       : undefined;
   };
-  const providerOf = (id: string) => {
-    const model =
-      autoPick(id)?.model ??
-      state?.models.find((m) => m.id === agentOf(id)?.model);
-    return String(model?.provider ?? "");
-  };
+  const providerOf = (id: string) => providerOfAgent(state, id);
   /** Agents the project allows whose coding tool is connected. */
   const usable = (state?.agents ?? []).filter(
     (a) =>
@@ -128,12 +153,7 @@ export function useComposer(state: AppState | undefined) {
             state?.providers.find((p) => p.id === providerOf(a.id))
               ?.capabilities?.workspace_write !== false,
         ),
-        (a) =>
-          a.id === "agent-developer" || a.role === "developer"
-            ? 2
-            : /review|orchestrat|manager/.test(kind(a))
-              ? 0
-              : 1,
+        writerScore,
       );
   const reviewer =
     reviewerChoice !== writer && agentAllowed(reviewerChoice)

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -44,6 +45,11 @@ CAPABILITIES: dict[str, dict[str, bool]] = {
 }
 _DENY = _DENY_READ_ONLY
 _VALID_MODES = frozenset({"read-only", "workspace-write"})
+_SESSION_ID = re.compile(r"[0-9a-fA-F][0-9a-fA-F-]{7,63}")
+_NO_SESSION = re.compile(
+    r"(?i)no (conversation|session|thread|rollout)\b.{0,40}\bfound"
+    r"|\b(conversation|session|thread|rollout)\b.{0,80}\bnot found"
+)
 _PROBE_TTL = 30.0
 _probe_cache: dict[str, tuple[float, dict]] = {}
 
@@ -166,7 +172,13 @@ async def execute(
     *,
     timeout: float | None = None,
     idle_timeout: float | None = None,
+    session: dict | None = None,
 ) -> dict:
+    """Run one prompt.
+
+    With a session, the CLI keeps the conversation. An empty one starts it, and one
+    from an earlier result continues it. The result then has the session to pass next.
+    """
     adapter = _adapter(provider)
     if adapter.blocked:
         raise ValueError(adapter.blocked)
@@ -193,10 +205,17 @@ async def execute(
         binary, model, prompt, mode, reasoning, status.get("auth_type", "unknown")
     )
 
+    resume, seen_id, pieces = "", "", ""
+    if session is not None and adapter.resumable:
+        resume = str(session.get("id") or "")
+        if resume and not _SESSION_ID.fullmatch(resume):
+            raise ValueError("Invalid conversation id")
+        adapter.keep_session(command, resume)
+
     streamed = False
 
     async def handle_line(line: str):
-        nonlocal streamed
+        nonlocal streamed, seen_id, pieces
         streamed = True
         try:
             raw_event = json.loads(line)
@@ -205,13 +224,25 @@ async def execute(
         if not isinstance(raw_event, dict):
             return
         adapter.check_event(raw_event, command)  # Raising kills the process tree.
+        if session is not None and (found := adapter.session_id(raw_event)):
+            seen_id = str(found)
         if seen := adapter.quota_from_event(raw_event):
             _quotas[provider] = seen
         if emit is not None:
             for structured in adapter.parse_event(raw_event):
+                if structured["kind"] == "delta":
+                    # A secret can be split over two pieces, so whole sentences are redacted.
+                    ready, pieces = _ready(pieces + structured["text"])
+                    if not ready:
+                        continue
+                    structured = {
+                        "kind": "message",
+                        "text": redact(ready),
+                        "data": {"event": "delta"},
+                    }
                 await emit(structured)
 
-    listen = emit is not None or adapter.check_always
+    listen = emit is not None or adapter.check_always or session is not None
     try:
         with adapter.session() as env:
             code, stdout, stderr = await _run(
@@ -236,7 +267,40 @@ async def execute(
     if listen and not streamed:
         for line in stdout.splitlines():
             await handle_line(line)
-    return adapter.result(code, stdout, stderr, command)
+    if resume and code and _NO_SESSION.search(stderr):
+        raise ProviderError(
+            "The tool no longer has this conversation.", error_kind="session"
+        )
+    result = adapter.result(code, stdout, stderr, command)
+    if session is not None and _SESSION_ID.fullmatch(seen_id):
+        return _with_session(result, seen_id, session if resume else {})
+    return result
+
+
+def _ready(text: str) -> tuple[str, str]:
+    """The part of a growing answer that can be shown, and the rest.
+
+    The finished answer repeats everything, so the rest is never lost.
+    """
+    if text.rfind("-----BEGIN") > text.rfind("-----END"):
+        return "", text
+    ends = [m.end() for m in re.finditer(r"\n|[.!?:;]\s", text)]
+    cut = ends[-1] if ends else 0
+    return text[:cut], text[cut:]
+
+
+def _with_session(result: dict, key: str, before: dict) -> dict:
+    """Add the session, and charge only what this turn used.
+
+    Every CLI here reports the tokens of the whole conversation after a resume.
+    """
+    fields = ("tokens", "input_tokens", "output_tokens", "cached_tokens")
+    total = {k: result[k] for k in fields if type(result.get(k)) is int}
+    old = before.get("usage") or {}
+    # Lower numbers mean that the CLI started counting again.
+    if all(total.get(k, 0) >= n for k, n in old.items()):
+        result = result | {k: n - old.get(k, 0) for k, n in total.items()}
+    return result | {"session": {"id": key, "usage": total}}
 
 
 async def open_terminal(name, operation):

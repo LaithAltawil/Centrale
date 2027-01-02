@@ -9,7 +9,7 @@ from pathlib import Path
 
 FIXTURES = Path(__file__).parent / "fixtures" / "claude"
 FLAGS = (
-    "--output-format --verbose --no-session-persistence --strict-mcp-config "
+    "--output-format --verbose --no-session-persistence --resume --strict-mcp-config "
     "--setting-sources --permission-prompts --permission-mode --tools --model --effort"
 )
 

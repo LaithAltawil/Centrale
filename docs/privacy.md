@@ -7,6 +7,7 @@ Centrale has no account, no server of its own, no telemetry, and it looks for a 
 | To | What | When |
 | --- | --- | --- |
 | The provider of each step (Anthropic, OpenAI, Google, or the API behind OpenCode) | Your objective and rules, the repository guide (`AGENTS.md`, `CLAUDE.md` or `GEMINI.md`), saved notes and knowledge you attach, the step list, handovers and output of earlier steps (which can include code), your follow-up comments, and whatever repository files the tool reads or edits | When you approve and start a run |
+| The tool you chat with | Your message, and the same project context as above. A tool that joins a chat later, or that lost its own history, also gets the earlier messages and answers | When you press Send |
 | The provider you pick as team advisor | Your objective, the attached rules and a list of your agents | Only if you choose a model to suggest a team and confirm |
 | The providers' tools | Sign-in checks, model lists and remaining allowance. These use no prompt | When the app starts or you refresh providers, and for allowance after steps and every 5 minutes while the window is connected |
 | GitHub | A request for open issues and pull requests, through your own `gh` | When you open the Repository page or the issue picker |
@@ -32,6 +33,7 @@ Suspected secrets are redacted from tool output and error messages, and block an
 | Theme, whether to look for new versions, and the issue a run started from | The app window's browser storage |
 | The sample project, if you ask for it | `sample-project` in the same folder as the database |
 | Temporary copies of your repository | The system temporary folder, removed after use |
+| The conversations of a chat | In the database, and also in the history of the tool you chat with (such as `.claude` or `.codex` in your user folder). The tool needs its copy to remember. Deleting a chat in Centrale does not delete that copy |
 | Exported branches and `.centrale` workflow files | Your repository, only when you ask |
 
 The database is not encrypted. Deleting a run removes its records from the database, but not from earlier database copies, exported branches or anything already sent. Uninstalling may leave the data folder; delete it yourself to remove everything.
@@ -40,4 +42,4 @@ The database is not encrypted. Deleting a run removes its records from the datab
 
 Sign-ins and keys stay with the provider tools, `git` and `gh`. Centrale does not read or store their saved logins. API keys that you set as environment variables are passed to the tool that needs them.
 
-Claude Code is asked not to save sessions (`--no-session-persistence`), Codex runs as ephemeral, and OpenCode gets a temporary home folder that is deleted afterwards. Antigravity may keep its own conversation history.
+In a run, Claude Code is asked not to save sessions (`--no-session-persistence`), Codex runs as ephemeral, and OpenCode gets a temporary home folder that is deleted afterwards. Antigravity may keep its own conversation history. In a chat, Claude Code, Codex and Antigravity do save the conversation.

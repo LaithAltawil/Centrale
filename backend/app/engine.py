@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 
 from .providers import ProviderError, redact
-from .workspace import CHECK_TIMEOUT, SETUP_TIMEOUT
+from .workspace import CHECK_TIMEOUT, SETUP_TIMEOUT, CopyError
 
 _NON_RETRYABLE_KINDS = frozenset({"auth", "invalid_model", "policy", "overflow"})
 _TERMINAL_STATUSES = frozenset(
@@ -26,6 +26,7 @@ MAX_PROMPT_CHARS = 56000
 _MAX_HANDOVER_CHARS = 1500
 _MAX_CARRIED_CHARS = 2000
 MAX_STEPS = 64
+MAX_TURNS = 200
 VERDICT_RULE = (
     "End your answer with one line that is exactly VERDICT: approve if the result "
     "meets the objective, or VERDICT: changes if something must be fixed."
@@ -36,6 +37,14 @@ HANDOVER_RULE = (
     "Open questions: or Watch out:. Leave out lines that do not apply. If your step also "
     "asks for a VERDICT line, write it after the handover."
 )
+CHAT_RULE = (
+    "This is a conversation with the user. Answer their last message directly. Ask "
+    "when something important is unclear. Centrale runs the project's checks after an "
+    "answer that changed files, so do not claim that they passed."
+)
+_UNFINISHED = "This step did not finish. "
+_DROPPED = "Any file changes it made are gone, so look at the files again. "
+_ANSWER = "\nIts answer was:\n"
 _HANDOVER_LINE = re.compile(r"^[\s*_`>#-]*HANDOVER[\s*_`]*:(.*)$", re.IGNORECASE)
 # A quoted verdict (">") is someone else's and does not count.
 _VERDICT_LINE = re.compile(r"^[\s*_`#-]*VERDICT\s*:(.*)$", re.IGNORECASE)
@@ -182,8 +191,118 @@ def compose(brief: str, context: str, prompt: str) -> str:
     return "\n".join(part for part in (brief, context, prompt) if part)
 
 
+def chat_prompt(brief: str, context: str, task: dict, resumed: bool) -> str:
+    """One message of a chat. A resumed conversation already has the brief."""
+    message = "# Message from the user\n" + task["message"]
+    if not resumed:
+        return compose(brief, context, task["prompt"] + "\n" + message)
+    rights = (
+        "you may edit files in this folder"
+        if is_writer(task)
+        else "read only, do not change files"
+    )
+    lead = (
+        f"Permissions for this message: {rights}. They replace earlier ones. The folder "
+        "holds all changes so far.\n"
+    )
+    if task.get("again"):
+        lead += "You already saw this message. " + _UNFINISHED + _DROPPED + "\n"
+    return lead + compose("", context, message)
+
+
+def _turn_text(turn: dict) -> str:
+    """The answer, or how the turn ended and what happened to its changes."""
+    text = turn.get("text") or ""
+    if text.startswith(_UNFINISHED) or turn["status"] == "completed":
+        unfinished = text.startswith(_UNFINISHED)
+    else:
+        text, unfinished = carried(turn)["output"], True
+    if unfinished and not turn.get("patch"):
+        text = text.replace(_UNFINISHED, _UNFINISHED + _DROPPED, 1)
+    return text
+
+
+def transcript(tasks: list[dict], task: dict, after: str = "") -> tuple[str, bool]:
+    """What was said before this turn and after another, and whether it was cut.
+
+    The newest turns are kept, because they matter most.
+    """
+    room = task.get("context_limit", _CONTEXT_CHARS)
+    earlier = upstream(tasks, task["id"])
+    start = next((i + 1 for i, t in enumerate(earlier) if t["id"] == after), 0)
+    parts: list[str] = []
+    for turn in reversed(earlier[start:]):
+        text = _own_words(_turn_text(turn))
+        checks = _checks_text(turn)
+        part = f"User: {turn.get('message') or ''}\n{turn['provider']}: {text}\n"
+        part += checks + "\n" if checks else ""
+        if len(part) > room:
+            if not parts:
+                parts.append(part[:room] + "\n...[truncated]\n")
+            break
+        room -= len(part)
+        parts.append(part)
+    cut = len(parts) < len(earlier[start:]) or "...[truncated]" in "".join(parts)
+    text = "".join(reversed(parts))
+    if not after:
+        return ("# The conversation so far, oldest first\n" + text if text else ""), cut
+    if text:
+        text = "# Messages you have not seen, oldest first\n" + text
+    # The checks ran after the tool had answered, so its session does not know them.
+    source = earlier[start - 1]
+    outcome = _turn_text(source)
+    outcome = outcome.split(_ANSWER)[0] if outcome.startswith(_UNFINISHED) else ""
+    result = "\n".join(filter(None, [_checks_text(source), outcome]))
+    return (f"# After your last answer\n{result}\n" if result else "") + text, cut
+
+
+def same_tool(run: dict, planned: dict, usable: dict[str, set[str]] | None) -> dict:
+    """An agent set to "auto" stays on the tool it has used in this chat."""
+    last = next(
+        (t for t in reversed(run["tasks"]) if t["profile"] == planned["profile"]), None
+    )
+    if (
+        not planned.get("picked")
+        or last is None
+        or (usable is not None and planned["mode"] not in usable.get(last["provider"], ()))
+    ):
+        return planned
+    kept = ("provider", "model", "picked", "versions")
+    return planned | {k: last[k] for k in kept if k in last}
+
+
+def next_turn(run: dict, planned: dict, text: str) -> dict:
+    """The next message of a chat, as a step on top of the last one."""
+    tasks = run["tasks"]
+    if len(tasks) >= MAX_TURNS:
+        raise ValueError(f"A chat can have {MAX_TURNS} messages. Start a new chat.")
+    # Only the same tool and agent can continue their own conversation.
+    source = next(
+        (
+            t
+            for t in reversed(tasks)
+            if t.get("session")
+            and (t["provider"], t["profile"]) == (planned["provider"], planned["profile"])
+        ),
+        None,
+    )
+    number = len(tasks) + 1
+    return planned | {
+        "again": False,
+        "id": f"turn-{number}",
+        "deps": [tasks[-1]["id"]],
+        "message": text,
+        "resume_from": source["id"] if source else "",
+        "origin": "follow_up",
+        "round": number,
+        "require_approval": False,
+    }
+
+
 def outcomes(run: dict) -> list[dict]:
     """How the steps of a finished run went, for comparing models per job."""
+    if run.get("chat"):
+        return []  # An answer to a question says nothing about finished work.
     tasks = run.get("tasks") or []
     rows = []
     for task in tasks:
@@ -468,11 +587,13 @@ def carried(task: dict) -> dict:
     """A finished step as a checkpoint for the steps that build on it."""
     text = task.get("text") or ""
     if task["status"] != "completed":
-        text = "This step did not finish. " + (task.get("error") or "")
+        text = _UNFINISHED + (task.get("error") or "")
         failed = [v for v in task.get("verifiers") or [] if not v.get("passed")]
         for result in failed:
             output = result.get("stdout", "") + result.get("stderr", "")
             text += "\n" + redact(output[-_MAX_CARRIED_CHARS:])
+        if "message" in task and task.get("text"):
+            text += _ANSWER + task["text"]
     checkpoint = {"status": "completed", "output": text}
     if task.get("patch"):
         checkpoint["patch"] = task["patch"]
@@ -919,6 +1040,9 @@ def _context(task, rows) -> Context:
 
     Direct dependencies share what the handovers leave of the allowance.
     """
+    if "message" in task:
+        text, cut = transcript(list(rows.values()), task, task.get("resume_from", ""))
+        return Context.build([], text, cut)
     remaining = task.get("context_limit", _CONTEXT_CHARS)
     deps = task.get("deps", [])
     notes, truncated = [], False
@@ -1014,7 +1138,7 @@ async def _attempt(invoke, task, context, artifacts: dict, shared: int = 0):
             size = shared + len(context) + len(str(task.get("prompt", ""))) + len(output)
             return "completed", output, max(1, (size + 3) // 4), "estimated", True
         return "completed", output, _integer("tokens", tokens, 0), "measured", True
-    except NotStarted as exc:
+    except (NotStarted, CopyError) as exc:
         return "failed", redact(str(exc)), 0, "estimated", False
     except QuotaError as exc:
         error = redact(str(exc)) or "Provider quota exhausted"

@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 
 _MAX_PATCH_BYTES = 2 * 1024 * 1024
@@ -515,13 +516,52 @@ def _remove_worktree(root: Path, cwd: Path) -> None:
             _git(root, "worktree", "remove", "--force", str(cwd))
 
 
+class CopyError(ValueError):
+    """The private copy could not be made, so no tool was started."""
+
+
+def _remove_folder(folder: Path) -> None:
+    def retry(function, path, _):
+        # Windows does not delete read-only files.
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+
+    shutil.rmtree(folder, onexc=retry)
+
+
+def _clear_named(folder: Path, root: Path | None) -> None:
+    if root:
+        _remove_worktree(root, folder / "checkout")
+    _remove_folder(folder)
+    if folder.exists():
+        raise CopyError(
+            f"Another program still uses this chat's folder. Close it and try again: {folder}"
+        )
+
+
 @asynccontextmanager
-async def isolated(workspace: str, revision: str = ""):
+async def isolated(workspace: str, revision: str = "", name: str = ""):
+    """A private copy of the repository, removed afterwards.
+
+    With a name, every copy gets the same path. A conversation that is continued
+    needs that, because the CLI remembers where the files were.
+    """
     snapshot = (
         await asyncio.to_thread(_snapshot, workspace, revision) if workspace else None
     )
-    temp = tempfile.TemporaryDirectory(prefix="centrale-", ignore_cleanup_errors=True)
-    cwd = Path(temp.name) / "checkout"
+    if name:
+        folder = Path(tempfile.gettempdir()) / f"centrale-chat-{name}"
+        if folder.exists():  # Left over from a crash.
+            await _finish(_clear_named, folder, snapshot[0] if snapshot else None)
+        folder.mkdir(mode=0o700)
+        remove = partial(_remove_folder, folder)
+    else:
+        temp = tempfile.TemporaryDirectory(
+            prefix="centrale-", ignore_cleanup_errors=True
+        )
+        folder, remove = Path(temp.name), temp.cleanup
+    cwd = folder / "checkout"
     try:
         if snapshot:
             root, revision = snapshot
@@ -538,7 +578,7 @@ async def isolated(workspace: str, revision: str = ""):
             if snapshot and (pinned or (cwd / ".git").is_file()):
                 await _finish(_remove_worktree, snapshot[0], cwd)
         finally:
-            await _finish(temp.cleanup)
+            await _finish(remove)
 
 
 def _normalize_rel_path(raw: str, cwd_resolved: Path) -> str:

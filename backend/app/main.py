@@ -132,6 +132,15 @@ class LineComment(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
+class MessageBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approved: StrictBool = False
+    text: str = Field(min_length=1, max_length=12000)
+    agent: str = Field(max_length=200)
+    allow_write: StrictBool = False
+    provider: str = Field(default="", max_length=40)  # The tool the user was shown.
+
+
 class FollowUpBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approved: StrictBool = False
@@ -219,6 +228,16 @@ def _result(tasks: list[dict], stopped: str) -> str:
     text = text or "\n\n".join(t["text"] for t in tasks if t.get("text"))
     if review and review.get("verdict") == "changes":
         return f"The last review asks for changes. {stopped}".strip() + "\n\n" + text
+    return text
+
+
+def _local_links(text: str, cwd: Path) -> str:
+    """The private copy is removed after each message, so links into it lead nowhere."""
+    # The link form first, because it contains the plain path.
+    for start in (cwd.as_uri(), cwd.as_posix(), str(cwd)):
+        folder = re.escape(start) + r"[/\\]"
+        text = re.sub(rf"\[([^\]\n]+)\]\({folder}[^)\n]*\)", r"\1", text)
+        text = re.sub(folder, "", text)
     return text
 
 
@@ -755,14 +774,17 @@ def create_app(path=None):
         ]
         return plan | {"tasks": tasks}
 
-    async def make_plan(req: registry.RunRequest) -> dict:
-        revision = await validate_workspace(req.workspace)
+    async def plan_steps(req: registry.RunRequest, revision: str):
         records = db.registry()
         project = records["projects"].get(req.project) or {}
         guide = ("", "")
         if project.get("use_guide", True):
             guide = await workspace.read_guide(req.workspace, revision)
-        tasks, budget, brief = registry.plan(records, req, await usable_modes(), guide)
+        return registry.plan(records, req, await usable_modes(), guide)
+
+    async def make_plan(req: registry.RunRequest) -> dict:
+        revision = await validate_workspace(req.workspace)
+        tasks, budget, brief = await plan_steps(req, revision)
         engine.validate(tasks)
         plan = dict(
             brief=brief,
@@ -946,11 +968,61 @@ def create_app(path=None):
                 "verdict",
                 "handover",
                 "context",
+                "session",
+                "continued",
             ):
                 row.pop(stale, None)
             providers.task_timeout.set(t.get("timeout", 300))
 
-            async with isolated(run["workspace"], run["revision"]) as cwd:
+            async def ask(cwd: Path, context: engine.Context, old: dict | None):
+                """Call the tool, and go on without its conversation if that is gone."""
+                extra: dict = {}
+                prompt = engine.compose(run.get("brief", ""), context, t["prompt"])
+                if "message" in t:
+                    again = bool(row.get("again")) or (row.get("attempts") or 0) > 1
+                    prompt = engine.chat_prompt(
+                        run.get("brief", ""),
+                        context,
+                        t | {"again": again},
+                        resumed=bool(old),
+                    )
+                    # What the tool has counted so far, including tries that failed here.
+                    counted = run.setdefault("session_usage", {})
+                    extra["session"] = old or {}
+                    if old and old["id"] in counted:
+                        extra["session"] = old | {"usage": counted[old["id"]]}
+                row["context"] = {
+                    "handovers": context.handovers,
+                    "direct": context.direct,
+                    "truncated": context.truncated,
+                }
+                try:
+                    return await providers.execute(
+                        t["provider"],
+                        t["model"],
+                        prompt,
+                        cwd,
+                        emit_trace,
+                        t["reasoning"],
+                        mode=mode,
+                        **extra,
+                    )
+                except providers.ProviderError as exc:
+                    if not old or exc.error_kind != "session":
+                        raise
+                    row["resume_from"] = ""
+                    text, cut = engine.transcript(run["tasks"], t)
+                    # Notes and the last error are not part of the conversation.
+                    added = re.search(
+                        r"\n### (Previous attempt error|Steering notes)\n[\s\S]*\Z",
+                        context.direct,
+                    )
+                    text += added[0] if added else ""
+                    return await ask(cwd, engine.Context.build([], text, cut), None)
+
+            # A chat keeps one path, because the tool remembers where the files were.
+            name = (run_id,) if run.get("chat") else ()
+            async with isolated(run["workspace"], run["revision"], *name) as cwd:
                 baseline = ""
                 if run.get("workspace"):
                     try:
@@ -967,23 +1039,26 @@ def create_app(path=None):
                 setup, prepared = {}, ""
                 if writes:
                     setup, prepared = await prepare(t, cwd, baseline)
-                row["context"] = {
-                    "handovers": context.handovers,
-                    "direct": context.direct,
-                    "truncated": context.truncated,
-                }
-                result = await asyncio.wait_for(
-                    providers.execute(
-                        t["provider"],
-                        t["model"],
-                        engine.compose(run.get("brief", ""), context, t["prompt"]),
-                        cwd,
-                        emit_trace,
-                        t["reasoning"],
-                        mode=mode,
-                    ),
-                    t.get("timeout", 300),
+                source = next(
+                    (x for x in run["tasks"] if x["id"] == t.get("resume_from")), {}
                 )
+                result = await asyncio.wait_for(
+                    ask(cwd, context, source.get("session")), t.get("timeout", 300)
+                )
+                if "message" in t:
+                    # Kept even if a check fails, because the tool did answer.
+                    result["text"] = _local_links(result["text"], cwd)
+                    row["text"] = result["text"]
+                    row["again"] = False
+                    row["continued"] = ""
+                    if t["deps"]:
+                        resumed = row.get("resume_from")
+                        row["continued"] = "session" if resumed else "history"
+                    if result.get("session"):
+                        row["session"] = result["session"]
+                        run["session_usage"][result["session"]["id"]] = result[
+                            "session"
+                        ]["usage"]
                 receipts[task_id] = result
                 task_usage[task_id] = {
                     k: result.get(k)
@@ -1348,6 +1423,8 @@ def create_app(path=None):
             run["budget"] += body.add_tokens
             for task in run["tasks"]:
                 if task["id"] in todo:
+                    if run.get("chat"):
+                        task["again"] = True
                     task["status"] = "queued"
                     task.pop("error", None)
             run["status"] = "queued"
@@ -1374,6 +1451,8 @@ def create_app(path=None):
             if installing_active:
                 raise HTTPException(409, "Wait for provider installation to finish")
             run = get_run(key)
+            if run.get("chat"):
+                raise HTTPException(409, "Send a message in this chat instead")
             if key in jobs or run["status"] in ("running", "queued"):
                 raise HTTPException(409, "Wait for this run to finish first")
             restore(run)
@@ -1407,6 +1486,60 @@ def create_app(path=None):
                 {t["id"] for t in steps},
                 max(added, run["budget"] - run["spent"]),
             )
+        notify()
+        return run
+
+    @app.post("/api/runs/{key}/messages")
+    async def send_message(key: str, body: MessageBody):
+        if not body.approved:
+            raise HTTPException(403, "Confirm sending this message to the provider")
+        text = providers.redact(body.text.strip())
+        if not text:
+            raise ValueError("Write a message first")
+        async with state_lock:
+            if installing_active:
+                raise HTTPException(409, "Wait for provider installation to finish")
+            run = get_run(key)
+            if not run.get("chat"):
+                raise HTTPException(409, "This run is not a chat")
+            if key in jobs or run["status"] in ("running", "queued"):
+                raise HTTPException(409, "Wait for the reply first")
+            restore(run)
+            req = registry.RunRequest(
+                project=run.get("project", ""),
+                target=body.agent,
+                objective=text,
+                workspace=run["workspace"],
+                allow_write=body.allow_write,
+                skills=run.get("skills") or [],
+                knowledge=run.get("knowledge") or [],
+                chat=True,
+            )
+            # The chat stays on the commit it began with. Its changes build on that.
+            (planned,), _, brief = await plan_steps(req, run["revision"])
+            planned = engine.same_tool(run, planned, await usable_modes())
+            provider = planned["provider"]
+            if body.provider and body.provider != provider:
+                raise HTTPException(
+                    409,
+                    f"This message would now go to {provider}, not {body.provider}. "
+                    "Nothing was sent. Check the agent and send it again.",
+                )
+            if not any(p["id"] == provider and p["available"] for p in diagnostics):
+                raise HTTPException(
+                    409, f"{provider} unavailable. Refresh provider diagnostics."
+                )
+            step = engine.next_turn(run, planned, text)
+            run["brief"] = brief
+            run.setdefault("spent", sum(t.get("tokens") or 0 for t in run["tasks"]))
+            added = step["limit"] * (1 + step["retries"])
+            run["budget"] += added
+            run["tasks"].append(step)
+            engine.validate(run["tasks"])
+            run["status"] = "queued"
+            run["result"] = ""
+            db.save(run, "", "queued", {"message": step["id"]})
+            start(run, {step["id"]}, max(added, run["budget"] - run["spent"]))
         notify()
         return run
 
@@ -1488,7 +1621,9 @@ def create_app(path=None):
         checkpoints = db.checkpoints(key)
 
         def patch_of(tid: str) -> str:
-            for source in (records.get(tid), checkpoints.get(tid)):
+            # Later chat turns build on the record only, never on an older checkpoint.
+            saved = None if run.get("chat") else checkpoints.get(tid)
+            for source in (records.get(tid), saved):
                 value = source.get("patch") if source else None
                 if isinstance(value, str) and value.strip():
                     return value
@@ -1502,10 +1637,14 @@ def create_app(path=None):
             if task_id in records
             else []
         )
+        judged = (*chain, task_id)
+        if run.get("chat"):
+            # The checks of a turn cover all changes before it.
+            judged = tuple(t for t in judged if patch_of(t))[-1:]
         if not allow_failed:
             problems = [
                 problem
-                for tid in (*chain, task_id)
+                for tid in judged
                 if (problem := _export_problem(records.get(tid) or checkpoints[tid], tid))
             ]
             review = task_id in records and engine.covering_review(

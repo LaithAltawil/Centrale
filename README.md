@@ -56,6 +56,10 @@ Models are good at different things, and the best one for a job changes every fe
 
 ![A run drawn as a line map, with the steps and the selected step's changes](docs/screenshots/run.png)
 
+## Chat
+
+For questions and small changes, open **Chat** and talk to one agent. It remembers the conversation, and you can bring in another agent for any message. Each message only reads unless you allow editing, your checks run after every change, and your own files stay as they are. When you like the result, open the chat as a run to export it.
+
 ## How the harness works
 
 A coding tool on its own is one agent in one folder. The harness is everything Centrale puts around it: who does what, in which order, with which model and permissions, on which copy of the code, at what cost, and what has to be true before the result counts. New to these words? See [concepts](docs/concepts.md).

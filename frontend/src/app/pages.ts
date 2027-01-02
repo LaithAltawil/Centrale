@@ -6,12 +6,14 @@ import {
   GitFork,
   History,
   House,
+  MessageSquare,
   Settings,
   type LucideIcon,
 } from "lucide-react";
 
 export type Page =
   | "command"
+  | "chat"
   | "strengths"
   | "sessions"
   | "projects"
@@ -28,6 +30,7 @@ export type Page =
 
 export const labels: Record<Page, string> = {
   command: "Home",
+  chat: "Chat",
   strengths: "Strengths",
   sessions: "Runs",
   projects: "Projects",
@@ -46,6 +49,7 @@ export const labels: Record<Page, string> = {
 /** Sidebar sections. A section with several pages shows them as sub-navigation. */
 export const sections: { label: string; icon: LucideIcon; pages: Page[] }[] = [
   { label: "Home", icon: House, pages: ["command"] },
+  { label: "Chat", icon: MessageSquare, pages: ["chat"] },
   { label: "Strengths", icon: Compass, pages: ["strengths"] },
   { label: "Runs", icon: History, pages: ["sessions"] },
   { label: "Projects", icon: Folder, pages: ["projects"] },

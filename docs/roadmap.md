@@ -17,40 +17,25 @@ One model may be better at research, another at code, another at review. Which o
 
 Many tools run agents in parallel. Good habits are usually given to agents as instructions, which an agent can skip. Centrale controls the steps, the files and the checks, so it can enforce them in code.
 
-## Before the beta: finish what exists
+## Where we are
 
-| Item | Why | Done when |
+**0.9.0 is out** as a beta for Windows and Linux. It has several providers, parallel steps on private copies, live output, approvals, your own checks, retries, a fix loop after a review, follow-ups on a changed line, GitHub issues and draft pull requests, workflow files, a command line, remaining allowance and Strengths.
+
+Compared on 2027-01-02 with the guides and parts of the code of [T3 Code](https://github.com/pingdotgg/t3code), and on 2026-12-26 with the READMEs of [Orca](https://github.com/stablyai/orca), [Archon](https://github.com/coleam00/Archon) and [cezar](https://github.com/open-mercato/cezar). We did not run them. T3 Code is far ahead in everyday use. We found no ranking of models by kind of work in it, and no built-in rule that your checks must pass. So we close the gap in daily use first, then build what the others lack.
+
+**Left to others for now:** phone apps, cloud access, voice, a built-in editor, browser or terminal, chat bots, Jira and Linear, schedules, and merging without a person.
+
+## 0.9.1: Pleasant every day
+
+| Feature | What you get | Done when |
 | --- | --- | --- |
-| **Setup command per project** | Each step gets a clean copy without installed packages, so tests often cannot run. This is a [known request](https://github.com/smtg-ai/claude-squad/issues/260) in similar tools | A project can name a command such as `npm ci`; it runs before the step and its result is shown |
-| Warn before quitting | Quitting stops active runs without asking | Quit names the active runs and offers to keep them going |
-| Warn when exporting a step whose checks failed | The export only looks for a change, not for a passed check | The dialog names the failed check and needs a second confirmation |
-| Clear message when a check's program is missing | On Windows, `python` can be a Microsoft Store placeholder that fails with a confusing message | The placeholder is skipped, or the message says what to install |
-| Finish the design of the workflow builder, editors and usage charts | They have the new colours but the old layout | Checked on screen in light and dark, at 1280 and 700 pixels |
-| Show the disclaimer during setup | It is only at the bottom of the Providers page | It appears in the guided setup. Done |
-| Test the installers on clean computers | They build, but nobody has installed one | Install, run, upgrade and uninstall pass on Windows 11 and Ubuntu |
+| **Chat that continues** | Talk to an agent message after message. The tool remembers, and another agent can join at any point | Built on `dev`. Claude Code, Codex and Antigravity resume their own conversation. Other tools get the written history |
+| **Fixes from testers** | Problems that beta testers report | Each report is fixed or answered |
+| **Command palette and shortcuts** | Find a project, chat, run or action from the keyboard | Every main page and action can be reached without a mouse |
+| **Better messages** | Write the next message while an agent works, attach files and images, and go back to an earlier point | A queued message can be edited or removed. Going back never loses your own files |
+| **Move a chat to your latest commit** | A chat keeps working from the commit it began with | The chat says how far behind it is, and moves on when you ask |
 
-## Catch up: level with similar tools
-
-Compared on 2026-12-26 with the public READMEs of [Orca](https://github.com/stablyai/orca), [T3 Code](https://github.com/pingdotgg/t3code), [Archon](https://github.com/coleam00/Archon) and [cezar](https://github.com/open-mercato/cezar). We read what they say they do; we did not test them.
-
-**Already level:** several providers, parallel steps on private copies, live output, approvals, checks that decide whether a step passes, retries that see the last error, resume, remaining allowance, and a visual workflow builder.
-
-In this order:
-
-| Gap | What we have now | Done when |
-| --- | --- | --- |
-| **Something to download** | Installers that build but are not published | A beta for Windows and Linux is on the releases page |
-| **Quick mode** | Teams, with a plan to review | One agent plus your checks is the default for a small job. Standard adds a reviewer, Full a whole team, and the plan says why each agent is there |
-| **Follow up on a result** | Notes to a step that is still active | On a finished run, comment on the result or on exact changed lines, and an agent continues from that change |
-| **Fix loop after a review** | Only a failed step or check is retried | A rejected review goes back to the writer with the exact problem, for a limited number of rounds and within the budget |
-| **Issue to draft pull request** | Export to a local branch | Start from a GitHub issue and finish with a draft. Uses your own GitHub CLI and asks before anything leaves your computer |
-| **Workflows as files** | Stored in the local database | Teams and workflows live in a `.centrale` folder. A file from someone else cannot grant itself permissions or run a check until you approve it |
-| **Command line** | None | `centrale run` works in a terminal or in CI, and the run appears in the app |
-| **macOS** | None | Signed build. Needs a paid Apple developer account and a Mac to test on |
-
-**Left to others for now:** phone apps, cloud servers, a built-in editor or browser, chat bots, Jira and Linear, schedules, and merging without a person.
-
-## 1.1: Prove it
+## 0.10: Prove it
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
@@ -61,7 +46,19 @@ In this order:
 
 Why: [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT) sets out these habits as skills, and it inspired this section. [ImpossibleBench](https://arxiv.org/abs/2510.20270) shows that agents do exploit tests. Google found that extra agents [made strictly sequential tasks 39 to 70% worse](https://research.google/blog/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/).
 
-## 1.2: Learn which model is best for your code
+## 0.11: Cheaper, and easy to extend
+
+| Feature | What you get | Done when |
+| --- | --- | --- |
+| **Cheap first** | A low-cost model tries, and a stronger one steps in only if your checks fail | The plan shows both models and the highest cost. Your checks decide, not the model |
+| **GitHub Copilot** | Use a plan you may already have. GitHub [documents](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) its use by other apps | It passes the same restriction tests as the other providers |
+| **Provider kit** | A documented adapter interface with a ready-made set of restriction tests | A new provider can be added without touching the engine. Includes an adapter for the [Agent Client Protocol](https://agentclientprotocol.com) |
+| **Lessons inbox** | After repeated failures, Centrale suggests a check or a short rule | You approve each one. Checks are preferred, because [long context files](https://arxiv.org/abs/2602.11988) add cost without generally helping |
+| **Spec import** | Use goals and acceptance criteria from Spec Kit, OpenSpec or Kiro files | Each criterion is linked to a check or marked "needs a person" |
+
+**Contributors are welcome here.** New providers, checks and workflows are the best place to start. The provider kit comes with a guide and good first issues.
+
+## After 0.11: Learn which model is best for your code
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
@@ -72,19 +69,13 @@ Why: [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT)
 
 Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude reviewing Codex drafts raised the pass rate from 71.6% to 89.7%, while Codex reviewing Claude drafts lowered it from 91.4% to 82.8%. It used older models on puzzle tasks, so people should be able to measure their own.
 
-## 1.3: Easy to extend
+These features share one engine with a **public benchmark**: the same tasks, several attempts, results that code can score, and published methods and raw results. It needs API keys, a spending limit and a look at each vendor's terms first.
+
+## Also planned: Spend less, waste nothing
 
 | Feature | What you get | Done when |
 | --- | --- | --- |
-| **Provider kit** | A documented adapter interface with a ready-made set of restriction tests | A new provider can be added without touching the engine |
-| **Lessons inbox** | After repeated failures, Centrale suggests a check or a short rule | You approve each one. Checks are preferred, because [long context files](https://arxiv.org/abs/2602.11988) add cost without generally helping |
-| **Spec import** | Use goals and acceptance criteria from Spec Kit, OpenSpec or Kiro files | Each criterion is linked to a check or marked "needs a person" |
-
-## 1.4: Spend less, waste nothing
-
-| Feature | What you get | Done when |
-| --- | --- | --- |
-| **Continue the same session** | A fix or follow-up picks up the same model's earlier session, so more of its input comes from cache | The same real task uses fewer tokens and the result is as good. It is a visible setting, because the tool then keeps the session on your computer |
+| **Continue the same session** | Chats already do this. Fixes and follow-ups in a run would too | The same real task uses fewer tokens and the result is as good. It is a visible setting, because the tool then keeps the session on your computer |
 | **Allowance check before a run** | A warning in the plan when a tool is low | It never blocks without asking |
 | **Pause at a reserve** | Keep part of a limit for your own work | A run pauses before the next step once the reserve is reached |
 | **Continue after reset** | A paused run offers to resume when the limit resets | Only if you agreed beforehand |
@@ -94,11 +85,12 @@ Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude r
 
 ## Later
 
-- **More providers.** GitHub Copilot is next, for the reasons in the [provider policy](provider-policy.md#candidates).
+- **More providers** after GitHub Copilot, for the reasons in the [provider policy](provider-policy.md#candidates).
+- **Preview.** Start your app from a change and look at it before you accept it.
+- **macOS.** Needs a paid Apple developer account and a Mac to test on.
 - **Stronger isolation.** Run steps and checks in a container where one is available. This is the biggest safety gain and the hardest to do well on both systems.
 - **OpenCode 2.** Support the new version once its renamed permission settings pass the same restriction tests.
 - **Run statistics.** Success rate, time and cost by role and model, from your own history.
-- **Project scan.** Suggested checks from files such as `package.json` and `pyproject.toml`, always for you to approve.
 - **Partial export.** Export chosen files after checking them again.
 - **Approve from your phone.** Popular in similar tools, but it needs a secure connection design first.
 - **Codex limits.** Only if OpenAI confirms the ChatGPT login route.
@@ -120,9 +112,9 @@ Why: pairing matters. In [one study](https://arxiv.org/abs/2607.21656), Claude r
 
 ## Order
 
-1. **Beta fixes**, then publish the beta.
-2. **Catch up**, in the order of that table. macOS waits for the account and a Mac.
-3. **Before-and-after proof**, **locked tests** and the **proof report**. Those three make the demo.
-4. **Proven findings**, then the arena.
+1. **0.9.1:** chat, tester fixes, and the command palette.
+2. **0.10:** locked tests, before-and-after proof, then the proof report. These make the demo.
+3. **0.11:** cheap first, GitHub Copilot, and the provider kit with its contributor guide.
+4. **Then** replay, the arena and the public benchmark.
 
-Container isolation starts as an experiment on `lab/engine`.
+Proof comes before cheap first, the arena and the benchmark, because all three need a reliable way to tell whether work is right. The path to 1.0 itself is in the [release plan](release-plan.md).

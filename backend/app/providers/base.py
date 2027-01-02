@@ -41,6 +41,7 @@ class Adapter:
     model_pattern = common._MODEL
     check_always = False  # Read events even when nobody listens to them.
     capabilities: dict[str, bool] = {}
+    resumable = False  # Can continue a saved conversation by its id.
 
     def detect(self):
         if self.managed and (local := runtimes.command(self.name)):
@@ -64,6 +65,14 @@ class Adapter:
 
     def build_command(self, binary, model, prompt, mode, reasoning, auth_type) -> Command:
         raise ValueError(self.blocked or "Unsupported provider")
+
+    def keep_session(self, command: Command, resume: str) -> None:
+        """Let the CLI save this conversation, and continue the given one if any."""
+        raise ValueError("This provider cannot continue a conversation")
+
+    def session_id(self, event: dict) -> str | None:
+        """The id of the conversation, if this event names it."""
+        return None
 
     def parse_event(self, event: dict) -> list[dict]:
         return []

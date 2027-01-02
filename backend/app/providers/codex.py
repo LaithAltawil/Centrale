@@ -43,6 +43,7 @@ class Codex(Adapter):
     label = "Codex"
     probe_before_run = True
     cache_probe = True
+    resumable = True
     capabilities = dict(
         read_only=True,
         workspace_write=EDITS,
@@ -121,6 +122,19 @@ class Codex(Adapter):
             argv.extend(["--effort", reasoning])
         argv.append("-")
         return Command(argv, prompt.encode())
+
+    def keep_session(self, command, resume):
+        command.argv.remove("--ephemeral")
+        if resume:
+            # The restrictions above belong to "exec" and also apply to a resumed thread.
+            # Codex refuses these on a resume, so the features themselves are off.
+            command.argv.remove("--no-subagents")
+            command.argv.remove("--no-read-memories")
+            command.argv[-1:-1] = ["--disable", "memories"]
+            command.argv[-1:] = ["resume", resume, "-"]
+
+    def session_id(self, event):
+        return event.get("thread_id") if event.get("type") == "thread.started" else None
 
     def parse_event(self, event):
         structured = _event(event)

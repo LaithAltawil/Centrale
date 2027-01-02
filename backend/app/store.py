@@ -269,6 +269,7 @@ class Store:
     def summarize(self, c, run):
         summary = {k: run.get(k, "") for k in ("id", "created", "target", "status")}
         summary["objective"] = run.get("objective", "")[:200]
+        summary["chat"] = run.get("chat") is True
         summary["tasks"] = [
             {
                 k: t.get(k)

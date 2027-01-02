@@ -98,6 +98,9 @@ export type Task = {
   round?: number;
   picked?: Picked;
   handover?: string;
+  /** Chat turns: what the user wrote, and how the tool picked up the chat. */
+  message?: string;
+  continued?: "session" | "history" | "";
 };
 
 export type TaskContext = {
@@ -172,6 +175,7 @@ export type Run = {
   spent?: number;
   reviewer?: string;
   fix_rounds?: number;
+  chat?: boolean;
   tasks: Task[];
 };
 

@@ -4,6 +4,11 @@ Changes that users notice. The format follows [Keep a Changelog](https://keepach
 
 ## [Unreleased]
 
+### Added
+
+- Chat: talk to an agent message after message. Claude Code, Codex and Antigravity continue their own conversation, so they remember what was said. Another agent can join for any message and gets the written history. Editing is allowed per message, and your checks run after each change. To remember, the tool keeps a copy of the conversation in its own history on your computer.
+- Antigravity's answers appear while it writes them.
+
 ## [0.9.0] - 2026-12-26
 
 The first public beta.

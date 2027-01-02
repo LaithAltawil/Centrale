@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { api } from "../api/client";
 import { confirmDialog } from "../api/desktop";
 import type { AppState, Issue, Kind, Preview } from "../api/types";
@@ -6,6 +7,7 @@ import type { AppState, Issue, Kind, Preview } from "../api/types";
 import Catalog from "../features/library/Catalog";
 import "../styles/style.css";
 import { ErrorState } from "../ui/States";
+import { useChat } from "../features/chat/useChat";
 import Home from "../features/composer/Home";
 import { useComposer } from "../features/composer/useComposer";
 import { issueObjective, rememberIssue } from "../features/composer/issue";
@@ -22,6 +24,7 @@ import { labels, type Page } from "./pages";
 import { useBackend } from "./useBackend";
 import { useTheme } from "./useTheme";
 
+const Chat = lazy(() => import("../features/chat/Chat"));
 const Inspector = lazy(() => import("../features/inspector/Inspector"));
 const Projects = lazy(() => import("../features/projects/Projects"));
 const Usage = lazy(() => import("../features/usage/Usage"));
@@ -48,7 +51,19 @@ export default function App() {
     );
   const [filter, setFilter] = useState({ query: "", status: "" });
 
-  function navigate(p: Page, runId = "") {
+  // The chat to return to, and the chat being shown as a full run.
+  const [lastChat, setLastChat] = useState("");
+  const [asRun, setAsRun] = useState("");
+  if (page === "chat" && id !== lastChat) setLastChat(id);
+  const chat = useChat(state, backend, page === "chat");
+
+  function openChat(runId: string) {
+    setLastChat(runId);
+    navigate("chat", runId);
+  }
+
+  function navigate(p: Page, runId = p === "chat" ? lastChat : "") {
+    setAsRun("");
     if (p !== "sessions") setOffset(0);
     go(p);
     backend.choose(runId);
@@ -168,6 +183,7 @@ export default function App() {
       await api(`runs/${encodeURIComponent(runId)}`, "DELETE");
       backend.dropTraces(runId);
       if (id === runId) backend.choose("");
+      if (lastChat === runId) setLastChat("");
       reload();
     } catch (e) {
       fail(String(e));
@@ -177,6 +193,11 @@ export default function App() {
   }
 
   const run = id && state?.selected?.id === id ? state.selected : undefined;
+  // A chat opened from any list is shown as a conversation.
+  if (page === "sessions" && run?.chat && asRun !== run.id) {
+    setOffset(0);
+    go("chat");
+  }
   /** The saved name of the agent or team behind a run. */
   const targetName = (id: string) =>
     id === "custom-dag"
@@ -229,7 +250,7 @@ export default function App() {
         refresh={reload}
       />
       <main>
-        <section className="stack">
+        <section className={page === "chat" ? "stack chat-page" : "stack"}>
           <SubNavigation page={page} navigate={navigate} />
           <ErrorState message={offline || error} />
           <UpdateNotice />
@@ -238,6 +259,7 @@ export default function App() {
             {state && (
               <>
                 {page !== "command" &&
+                  page !== "chat" &&
                   page !== "projects" &&
                   page !== "roles" &&
                   !run && <h1>{labels[page]}</h1>}
@@ -271,6 +293,22 @@ export default function App() {
                     />
                   </Suspense>
                 )}
+                {page === "chat" && (
+                  <Suspense fallback="Loading chat…">
+                    <Chat
+                      state={state}
+                      chat={chat}
+                      id={id}
+                      run={run}
+                      liveTraces={liveTraces[id] ?? []}
+                      onOpen={openChat}
+                      onOpenAsRun={() => {
+                        navigate("sessions", id);
+                        setAsRun(id);
+                      }}
+                    />
+                  </Suspense>
+                )}
                 {page === "command" && (
                   <>
                     <Home
@@ -289,6 +327,13 @@ export default function App() {
                 {page === "sessions" &&
                   (run ? (
                     <Suspense fallback="Opening run…">
+                      {run.chat && (
+                        <div>
+                          <button type="button" onClick={() => openChat(id)}>
+                            <ArrowLeft /> Back to chat
+                          </button>
+                        </div>
+                      )}
                       <Inspector
                         key={id}
                         run={run}

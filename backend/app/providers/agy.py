@@ -26,6 +26,7 @@ _DENY_WORKSPACE_WRITE = [
 class Antigravity(Adapter):
     name = "agy"
     label = "Antigravity"
+    resumable = True
     capabilities = dict(
         read_only=True,
         workspace_write=True,
@@ -101,6 +102,14 @@ class Antigravity(Adapter):
         ).encode()
         return Command(argv, data)
 
+    def keep_session(self, command, resume):
+        # agy always saves its conversations, so only the id has to be passed.
+        if resume:
+            command.argv.extend(["--conversation", resume])
+
+    def session_id(self, event):
+        return event.get("conversation_id") if event.get("event") == "init" else None
+
     def parse_event(self, event):
         structured = _event(event)
         return [] if structured is None else [structured]
@@ -168,6 +177,14 @@ def _event(event: dict) -> dict | None:
                 {"event": name, "status": "SUCCESS", "usage": usage}
             ),
         }
+    if name == "step_update":
+        step = event.get("step_update")
+        step = step if isinstance(step, dict) else {}
+        delta = step.get("text_delta")
+        if step.get("step_type") == "agent_response" and isinstance(delta, str) and delta:
+            return {"kind": "delta", "text": delta, "data": {}}  # Not redacted yet.
+        label = str(step.get("step_type") or name)
+        return {"kind": "progress", "text": redact(label), "data": {"event": name}}
     if name in ("tool_call", "tool_use", "tool", "tool_result"):
         tool_obj = event.get("tool_call")
         label = (

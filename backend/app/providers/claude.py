@@ -22,6 +22,7 @@ _REQUIRED_FLAGS = (
     "--output-format",
     "--verbose",
     "--no-session-persistence",
+    "--resume",
     "--strict-mcp-config",
     "--setting-sources",
     "--permission-prompts",
@@ -74,6 +75,7 @@ class Claude(Adapter):
     label = "Claude Code"
     managed = False
     check_always = True
+    resumable = True
     probe_timeout = 30
     probe_before_run = True
     capabilities = dict(
@@ -172,6 +174,14 @@ class Claude(Adapter):
             tools=frozenset(tools.split(",")), permission=permission, auth_type=auth_type
         )
         return Command(argv, prompt.encode(), expected)
+
+    def keep_session(self, command, resume):
+        command.argv.remove("--no-session-persistence")
+        if resume:
+            command.argv.extend(["--resume", resume])
+
+    def session_id(self, event):
+        return event.get("session_id") if event.get("type") == "result" else None
 
     def check_event(self, event, command):
         kind = event.get("type")
